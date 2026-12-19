@@ -45,7 +45,7 @@
 </style>
 </head>
 <body>
-<h1>🏁 Bilbane Rundetid <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.3</span></h1>
+<h1>🏁 Bilbane Rundetid <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.4</span></h1>
 <div class="tabs">
   <button id="tabSetup" class="active" onclick="showTab('setup')">Oppsett</button>
   <button id="tabRace" onclick="showTab('race')">Løp</button>
@@ -589,8 +589,15 @@ function renderLanes(){
 }
 
 // ---------- Resultater og samlet fil ----------
+function nextRaceId(){
+  const hist = loadHistory();
+  const ids = hist.map(h=>h.id||0);
+  return ids.length ? Math.max(...ids)+1 : 1;
+}
+
 function snapshotResult(r, total){
   return {
+    id: nextRaceId(),
     date: new Date().toISOString(),
     mode: r.mode, amount: r.amount,
     totalMs: Math.round(total),
@@ -616,13 +623,14 @@ function renderResultSummary(){
   if(!res){ el.innerHTML = '<div class="msg">Ingen resultat å vise. Kjør et løp først.</div>'; return; }
   const winner = [...res.cars].sort((a,b)=>(b.laps.length-a.laps.length) || (a.totalMs-b.totalMs))[0];
   const gb = Math.min(...res.cars.map(c=>{ const d=lapTimes(c.laps); return d.length?Math.min(...d):Infinity; }));
-  el.innerHTML = `<h2 style="margin-top:0;">Sluttresultat</h2>
+  el.innerHTML = `<h2 style="margin-top:0;">Sluttresultat · Løp #${res.id || "-"}</h2>
     <p><b>🏆 Vinner: ${winner.name}</b> med ${winner.laps.length} runder på ${fmtTime(winner.totalMs)}</p>
     <p class="info">Dato: ${new Date(res.date).toLocaleString("nb-NO")}</p>
     <table><tr><th>Bil</th><th>Runder</th><th>Beste rundetid</th><th>Totaltid</th></tr>${
     res.cars.map((c)=>{ const d=lapTimes(c.laps); const b=d.length?Math.min(...d):null; const bi=b!==null?d.indexOf(b):null;
       const isWinner = c===winner;
-      return `<tr${isWinner?' style="background:rgba(37,99,235,.25); font-weight:700;"':''}><td>${c.name}${isWinner?" 🏆":""}</td><td>${c.laps.length}</td><td class="${b!==null&&b===gb?'best':''}">${b!==null?fmtLap(b):"-"}${b!==null?` (R${bi+1})`:""}${b!==null&&b===gb?" 🏆":""}</td><td>${fmtTime(c.totalMs)}</td></tr>`;
+      const totalCell = res.mode==="laps" ? (isWinner ? fmtTime(c.totalMs) : "") : fmtTime(c.totalMs);
+      return `<tr${isWinner?' style="background:rgba(37,99,235,.25); font-weight:700;"':''}><td>${c.name}${isWinner?" 🏆":""}</td><td>${c.laps.length}</td><td class="${b!==null&&b===gb?'best':''}">${b!==null?fmtLap(b):"-"}${b!==null?` (R${bi+1})`:""}${b!==null&&b===gb?" 🏆":""}</td><td>${totalCell}</td></tr>`;
     }).join("")}</table>`;
 }
 
@@ -669,7 +677,7 @@ function renderHistory(){
     }).join(" · ");
     return `<div class="card" style="margin:8px 0;">
       <div class="row" style="justify-content:space-between;">
-        <b>${new Date(r.date).toLocaleString("nb-NO")}</b>
+        <b>Løp #${r.id || "-"} · ${new Date(r.date).toLocaleString("nb-NO")}</b>
         <button class="danger" onclick="deleteRace(${idx})">Slett</button>
       </div>
       <div class="info">${r.mode==="time"?r.amount+" min":r.amount+" runder"} · ${list}</div>
@@ -689,18 +697,24 @@ function clearHistory(){
 function exportCSV(){
   const hist = loadHistory();
   if(!hist.length){ msg("Ingen løp å eksportere.", "err"); return; }
-  const rows = [["Dato","Løpsmodus","Mengde","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Beste runde nr","Rundetider (sek), * = beste runde"]];
+  const rows = [["Løps-ID","Dato","Løpsmodus","Mengde","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Beste runde nr","Rundetider (sek), * = beste runde"]];
   hist.forEach(r=>{
+    // vinner i rundebaserte løp: flest runder, kortest totaltid
+    const winner = [...r.cars].sort((a,b)=>(b.laps.length-a.laps.length) || (a.totalMs-b.totalMs))[0];
     r.cars.forEach(c=>{
       const d = lapTimes(c.laps);
       const bestIdx = d.length ? d.indexOf(Math.min(...d)) : -1;
+      const isWinner = c===winner;
+      // i rundebaserte løp oppføres bare vinnerbilen med løpstiden
+      const totalCell = r.mode==="laps" ? (isWinner ? (c.totalMs/1000).toFixed(2) : "") : (c.totalMs/1000).toFixed(2);
       rows.push([
+        r.id || "",
         new Date(r.date).toLocaleString("nb-NO"),
         r.mode==="time"?"Tid":"Runder",
         r.mode==="time"? r.amount+" min" : r.amount+" runder",
         c.name,
         c.laps.length,
-        (c.totalMs/1000).toFixed(2),
+        totalCell,
         d.length ? (Math.min(...d)/1000).toFixed(2) : "",
         bestIdx >= 0 ? bestIdx+1 : "",
         d.map((l,li)=>(l/1000).toFixed(2) + (li===bestIdx ? "*" : "")).join(" | "),
