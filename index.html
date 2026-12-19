@@ -142,13 +142,12 @@
 <div id="viewResults" style="display:none;">
   <div class="card" id="resultSummary"></div>
   <div class="card">
-    <h2 style="margin-top:0;">Lagre i samlet resultatfil</h2>
-    <p class="info">Resultatet legges til i historikken (lagret lokalt på telefonen). Alle lagrede løp eksporteres samlet som én CSV-fil som åpner i Excel/Numbers.</p>
+    <h2 style="margin-top:0;">Samlet resultatfil</h2>
+    <p class="info" id="autoSaveStatus"></p>
     <div class="row">
-      <button class="primary" onclick="saveResult()">Lagre resultat</button>
+      <button class="danger" onclick="deleteCurrentResult()">Slett dette løpet</button>
       <button onclick="showTab('history')">Vis historikk</button>
     </div>
-    <div id="saveMsg"></div>
   </div>
 </div>
 
@@ -500,6 +499,10 @@ function finishRace(){
   finishSignal();
   msg("Løpet er ferdig! 🏁", "ok");
   state.result = snapshotResult(r, total);
+  // lagres automatisk, overlever app-omstart (permanent via Safari-adresse)
+  const hist = loadHistory();
+  hist.push(state.result);
+  persistHistory(hist);
   document.getElementById("btnStart").disabled = false;
   renderLanes();
   showTab("results");
@@ -568,7 +571,16 @@ function snapshotResult(r, total){
 
 function renderResultSummary(){
   const el = document.getElementById("resultSummary");
+  // vis nyeste resultat, også etter app-omstart
+  if(!state.result){
+    const hist = loadHistory();
+    state.result = hist.length ? hist[hist.length-1] : null;
+  }
   const res = state.result;
+  const statusEl = document.getElementById("autoSaveStatus");
+  if(statusEl) statusEl.textContent = res
+    ? "Resultatet er lagret automatisk i historikken og blir liggende til du sletter det, også etter omstart av appen. Alle lagrede løp eksporteres samlet som én CSV-fil."
+    : "Ingen løp er kjørt ennå.";
   if(!res){ el.innerHTML = '<div class="msg">Ingen resultat å vise. Kjør et løp først.</div>'; return; }
   const winner = [...res.cars].sort((a,b)=>(b.laps.length-a.laps.length) || (a.totalMs-b.totalMs))[0];
   const gb = Math.min(...res.cars.map(c=>{ const d=lapTimes(c.laps); return d.length?Math.min(...d):Infinity; }));
@@ -581,16 +593,15 @@ function renderResultSummary(){
     }).join("")}</table>`;
 }
 
-function saveResult(){
-  if(!state.result){ msg("Ingen resultat å lagre.", "err"); return; }
+function deleteCurrentResult(){
+  if(!state.result){ return; }
   const hist = loadHistory();
-  hist.push(state.result);
-  const persisted = persistHistory(hist);
+  const i = hist.findIndex(h=>h.date===state.result.date);
+  if(i>=0){ hist.splice(i,1); persistHistory(hist); }
   state.result = null;
-  document.getElementById("saveMsg").innerHTML = persisted
-    ? '<div class="msg ok">Lagret i historikken ✅</div>'
-    : '<div class="msg ok">Lagret midlertidig i denne økten (forhåndsvisning blokkerer permanent lagring; via adresse i Safari lagres det permanent).</div>';
+  renderResultSummary();
   renderHistory();
+  msg("Løpet er slettet fra historikken.");
 }
 
 function loadHistory(){
@@ -637,9 +648,11 @@ function clearHistory(){
 function exportCSV(){
   const hist = loadHistory();
   if(!hist.length){ msg("Ingen løp å eksportere.", "err"); return; }
-  const rows = [["Dato","Løpsmodus","Mengde","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Rundetider (sek)"]];
+  const rows = [["Dato","Løpsmodus","Mengde","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Beste runde nr","Rundetider (sek), * = beste runde"]];
   hist.forEach(r=>{
     r.cars.forEach(c=>{
+      const d = lapTimes(c.laps);
+      const bestIdx = d.length ? d.indexOf(Math.min(...d)) : -1;
       rows.push([
         new Date(r.date).toLocaleString("nb-NO"),
         r.mode==="time"?"Tid":"Runder",
@@ -647,8 +660,9 @@ function exportCSV(){
         c.name,
         c.laps.length,
         (c.totalMs/1000).toFixed(2),
-        c.laps.length ? (Math.min(...lapTimes(c.laps))/1000).toFixed(2) : "",
-        lapTimes(c.laps).map(l=>(l/1000).toFixed(2)).join(" | "),
+        d.length ? (Math.min(...d)/1000).toFixed(2) : "",
+        bestIdx >= 0 ? bestIdx+1 : "",
+        d.map((l,li)=>(l/1000).toFixed(2) + (li===bestIdx ? "*" : "")).join(" | "),
       ]);
     });
   });
