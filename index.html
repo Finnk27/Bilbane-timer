@@ -133,6 +133,7 @@
       </div>
       <div>
         <button class="primary" id="btnStart" onclick="startRace()">Start</button>
+        <button onclick="finishRace()" id="btnFinish">Mål nå</button>
         <button class="danger" onclick="abortRace()">Avbryt</button>
       </div>
     </div>
@@ -397,7 +398,14 @@ function buildSimBtns(){
     const b = document.createElement("button");
     b.textContent = "Bil "+(i+1);
     b.style.background = LANE_COLORS[i]; b.style.color="#111";
-    b.onclick = ()=>{ if(state.race && state.race.phase==="running" && !state.race.cars[i].finished) registerLap(i); };
+    b.style.touchAction = "manipulation";
+    // pointerdown virker mer pålitelig enn click på iPhone/iOS
+    const trigger = (e)=>{ e.preventDefault(); e.stopPropagation();
+      if(audioCtx && audioCtx.state==="suspended") audioCtx.resume();
+      if(state.race && state.race.phase==="running" && !state.race.cars[i].finished) registerLap(i);
+    };
+    b.addEventListener("pointerdown", trigger);
+    b.addEventListener("touchstart", trigger, {passive:false});
     btns.appendChild(b);
   }
 }
