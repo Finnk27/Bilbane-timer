@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Bilbane" />
 <title>Bilbane Rundetid</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
   :root { font-family: -apple-system, system-ui, sans-serif; color:#e8eaf0; background:#0f1218; }
   * { box-sizing: border-box; margin:0; padding:0; }
@@ -45,7 +46,7 @@
 </style>
 </head>
 <body>
-<h1>🏁 Bilbane Rundetid <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.4</span></h1>
+<h1>🏁 Bilbane Rundetid <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.6</span></h1>
 <div class="tabs">
   <button id="tabSetup" class="active" onclick="showTab('setup')">Oppsett</button>
   <button id="tabRace" onclick="showTab('race')">Løp</button>
@@ -80,6 +81,10 @@
       <div>
         <label>Nedtelling (sek)</label>
         <input type="number" id="countdown" value="3" min="1" max="10" />
+      </div>
+      <div>
+        <label>Bane (banenavn)</label>
+        <input type="text" id="baneName" placeholder="F.eks. Stabekk bane" style="min-width:160px;" />
       </div>
     </div>
     <div class="card" style="margin:12px 0 0; background:#111722;">
@@ -142,6 +147,20 @@
     <div style="font-size:8rem; font-weight:800;" id="countNum">3</div>
   </div>
   <div id="lanesLive"></div>
+  <div class="card">
+    <h2 style="margin-top:0;">📡 Del live på en annen enhet (f.eks. iPad)</h2>
+    <p class="info">På den andre enheten: åpne samme adresse i Safari og tast koden under (eller legg til hjem-skjermen med <b>?se=KODE</b> bak adressen). Skjermen viser klokken, rundetelling og beste rundetid for alle bilene, live.</p>
+    <div class="row">
+      <button class="primary" onclick="startShare()">Start deling</button>
+      <button onclick="stopShare()">Stopp deling</button>
+      <span id="shareStatus" class="pill">Deling av</span>
+    </div>
+    <div class="row" style="margin-top:10px; border-top:1px solid #263043; padding-top:10px;">
+      <label style="margin:0;">Se live som skjerm: skriv inn kode</label>
+      <input type="text" id="specCodeInput" maxlength="4" style="width:100px; text-transform:uppercase;" placeholder="KODE" />
+      <button onclick="joinSpectator(document.getElementById('specCodeInput').value)">Koble til</button>
+    </div>
+  </div>
 </div>
 
 <div id="viewResults" style="display:none;">
@@ -164,6 +183,15 @@
     </div>
     <div id="historyList" style="margin-top:10px;"></div>
   </div>
+</div>
+
+<div id="viewSpectator" style="display:none;">
+  <h1>🏁 Bilbane live <span id="specCodePill" class="pill"></span></h1>
+  <div class="card">
+    <div class="big" id="specClock">00:00.0</div>
+    <div id="specInfo" class="info">Venter på data fra tidtakingen...</div>
+  </div>
+  <div id="specLanes"></div>
 </div>
 
 <div id="globalMsg"></div>
@@ -419,15 +447,24 @@ function toggleSim(){
 // ---------- Løp ----------
 function gotoRace(){ showTab("race"); }
 
+function lastBane(){
+  try{ return localStorage.getItem("bilbane_bane") || ""; }catch(e){ return state.lastBane || ""; }
+}
+function saveLastBane(b){
+  state.lastBane = b;
+  try{ localStorage.setItem("bilbane_bane", b); }catch(e){}
+}
+
 function newRace(){
   const n = state.laneCount;
   const mode = document.getElementById("mode").value;
   const amount = Math.max(1, Math.floor(+document.getElementById("raceAmount").value || 1));
   const minLap = (+document.getElementById("minLap").value || 2) * 1000;
+  const bane = (document.getElementById("baneName").value || "").trim();
   const names = [];
   for(let i=0;i<n;i++) names.push(document.getElementById("carName"+i).value || ("Bil "+(i+1)));
   return {
-    mode, amount, minLap, names,
+    mode, amount, minLap, names, bane,
     durationMs: mode==="time" ? amount*60000 : null,
     lapsTarget: mode==="laps" ? amount : null,
     phase: "idle",
@@ -440,6 +477,19 @@ function startRace(){
   if(!state.camRunning && !state.sim){ msg("Slå på kamera eller aktiver simulator først (fanen Oppsett).", "err"); showTab("setup"); return; }
   const zonesOk = state.sim || state.zones.every(z=>z && z.w>0.01 && z.h>0.01);
   if(!zonesOk){ msg("Tegn sone for hver bil i Oppsett-fanen først.", "err"); showTab("setup"); return; }
+  // spør om banenavnet skal endres (default er banen fra forrige løp)
+  const baneInput = document.getElementById("baneName");
+  const cur = (baneInput.value || "").trim();
+  if(cur){
+    if(confirm("Bane: «" + cur + "». Skal banenavnet endres for dette løpet?")){
+      const nytt = prompt("Nytt banenavn:", cur);
+      if(nytt !== null && nytt.trim()){ baneInput.value = nytt.trim(); }
+    }
+  } else {
+    const nytt = prompt("Skriv navn på banen:");
+    if(nytt && nytt.trim()){ baneInput.value = nytt.trim(); }
+  }
+  saveLastBane(baneInput.value.trim());
   state.race = newRace();
   const r = state.race;
   renderLanes();
@@ -461,6 +511,7 @@ function startRace(){
       startSignal();
       r.cars.forEach(c=>c.lastTrig = r.startAt);
       tickLoop();
+      broadcastState(true);
       return;
     }
     requestAnimationFrame(cdLoop);
@@ -472,7 +523,9 @@ function startRace(){
 
 function raceInfoText(){
   const r = state.race; if(!r) return "";
-  return r.mode==="time" ? `Tidsbasert: ${r.amount} min · ${r.names.length} biler` : `Rundebasert: ${r.lapsTarget} runder · ${r.names.length} biler`;
+  return r.mode==="time"
+    ? `Tidsbasert: ${r.amount} min · ${r.names.length} biler` + (r.bane ? ` · ${r.bane}` : "")
+    : `Rundebasert: ${r.lapsTarget} runder · ${r.names.length} biler` + (r.bane ? ` · ${r.bane}` : "");
 }
 
 function tickLoop(){
@@ -485,6 +538,7 @@ function tickLoop(){
     document.getElementById("simInfo").textContent = raceInfoText(); }
   if(r.mode==="time" && elapsed >= r.durationMs){ finishRace(); return; }
   renderLanes();
+  broadcastState();
   requestAnimationFrame(tickLoop);
 }
 
@@ -497,6 +551,7 @@ function registerLap(laneIdx){
   const elapsed = t - r.startAt;
   car.laps.push(elapsed);
   beep(1200, 0.08, 0.3);
+  broadcastState(true);
   if(r.mode==="laps" && car.laps.length >= r.lapsTarget){
     car.finished = true; car.finishTime = elapsed;
     beep(1500,0.2,0.4);
@@ -515,6 +570,7 @@ function finishRace(){
   const sc = document.getElementById("simClock");
   if(sc && state.sim){ sc.textContent = fmtTime(total) + " 🏁"; }
   finishSignal();
+  broadcastState(true);
   msg("Løpet er ferdig! 🏁", "ok");
   state.result = snapshotResult(r, total);
   // lagres automatisk, overlever app-omstart (permanent via Safari-adresse)
@@ -599,6 +655,7 @@ function snapshotResult(r, total){
   return {
     id: nextRaceId(),
     date: new Date().toISOString(),
+    bane: r.bane || "",
     mode: r.mode, amount: r.amount,
     totalMs: Math.round(total),
     cars: r.names.map((n,i)=>({
@@ -625,7 +682,7 @@ function renderResultSummary(){
   const gb = Math.min(...res.cars.map(c=>{ const d=lapTimes(c.laps); return d.length?Math.min(...d):Infinity; }));
   el.innerHTML = `<h2 style="margin-top:0;">Sluttresultat · Løp #${res.id || "-"}</h2>
     <p><b>🏆 Vinner: ${winner.name}</b> med ${winner.laps.length} runder på ${fmtTime(winner.totalMs)}</p>
-    <p class="info">Dato: ${new Date(res.date).toLocaleString("nb-NO")}</p>
+    <p class="info">Løp #${res.id || "-"} · Dato: ${new Date(res.date).toLocaleString("nb-NO")}${res.bane ? " · Bane: " + res.bane : ""}</p>
     <table><tr><th>Bil</th><th>Runder</th><th>Beste rundetid</th><th>Totaltid</th></tr>${
     res.cars.map((c)=>{ const d=lapTimes(c.laps); const b=d.length?Math.min(...d):null; const bi=b!==null?d.indexOf(b):null;
       const isWinner = c===winner;
@@ -680,7 +737,7 @@ function renderHistory(){
         <b>Løp #${r.id || "-"} · ${new Date(r.date).toLocaleString("nb-NO")}</b>
         <button class="danger" onclick="deleteRace(${idx})">Slett</button>
       </div>
-      <div class="info">${r.mode==="time"?r.amount+" min":r.amount+" runder"} · ${list}</div>
+      <div class="info">${r.bane ? "Bane: " + r.bane + " · " : ""}${r.mode==="time"?r.amount+" min":r.amount+" runder"} · ${list}</div>
     </div>`;
   }).join("");
 }
@@ -697,8 +754,9 @@ function clearHistory(){
 function exportCSV(){
   const hist = loadHistory();
   if(!hist.length){ msg("Ingen løp å eksportere.", "err"); return; }
-  const rows = [["Løps-ID","Dato","Løpsmodus","Mengde","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Beste runde nr","Rundetider (sek), * = beste runde"]];
+  const rows = [["Løps-ID","Dato","Bane","Løpsmodus","Mengde","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Beste runde nr","Rundetider (sek), * = beste runde"]];
   hist.forEach(r=>{
+    const bane = r.bane || "";
     // vinner i rundebaserte løp: flest runder, kortest totaltid
     const winner = [...r.cars].sort((a,b)=>(b.laps.length-a.laps.length) || (a.totalMs-b.totalMs))[0];
     r.cars.forEach(c=>{
@@ -710,6 +768,7 @@ function exportCSV(){
       rows.push([
         r.id || "",
         new Date(r.date).toLocaleString("nb-NO"),
+        bane,
         r.mode==="time"?"Tid":"Runder",
         r.mode==="time"? r.amount+" min" : r.amount+" runder",
         c.name,
@@ -742,9 +801,137 @@ function showTab(t){
   if(t==="history") renderHistory();
 }
 
+// ---------- Live deling til en annen enhet (WebRTC via PeerJS) ----------
+let sharePeer = null;
+let shareConns = [];
+let shareCode = null;
+let isSpectator = false;
+
+function shareStatus(text){
+  const el = document.getElementById("shareStatus");
+  if(el) el.textContent = text;
+}
+function randomCode(){
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let s = "";
+  for(let i=0;i<4;i++) s += chars[Math.floor(Math.random()*chars.length)];
+  return s;
+}
+function peerLibOK(){
+  if(typeof Peer === "undefined"){
+    msg("Deling krever at appen kjøres fra en adresse (f.eks. GitHub Pages), ikke i forhåndsvisning.", "err");
+    return false;
+  }
+  return true;
+}
+
+function startShare(){
+  if(!peerLibOK()) return;
+  if(sharePeer && !sharePeer.destroyed){ msg("Delingen er allerede på."); return; }
+  shareCode = randomCode();
+  sharePeer = new Peer("bilbane-" + shareCode, { debug: 0 });
+  sharePeer.on("open", ()=> shareStatus("Kode: " + shareCode));
+  sharePeer.on("error", e => { shareStatus("Deling feilet"); msg("Delingsfeil: " + e.type, "err"); });
+  sharePeer.on("connection", c=>{
+    shareConns.push(c);
+    c.on("open", ()=>{ shareStatus("Kode: " + shareCode + " · skjerm tilkoblet ✅"); broadcastState(true); });
+    c.on("close", ()=>{
+      shareConns = shareConns.filter(x=>x!==c);
+      shareStatus(shareConns.length ? "Kode: " + shareCode + " · skjerm tilkoblet ✅" : "Kode: " + shareCode);
+    });
+  });
+}
+function stopShare(){
+  try{ if(sharePeer && !sharePeer.destroyed) sharePeer.destroy(); }catch(e){}
+  sharePeer = null; shareConns = []; shareCode = null;
+  shareStatus("Deling av");
+}
+function broadcastPayload(){
+  const r = state.race;
+  if(!r) return { type:"race", phase:"idle" };
+  let winnerIdx = -1;
+  if(r.phase==="finished"){
+    let bestScore = null;
+    r.cars.forEach((c,i)=>{
+      const score = { laps:c.laps.length, t:c.finishTime };
+      if(bestScore===null || score.laps>bestScore.laps || (score.laps===bestScore.laps && score.t<bestScore.t)){
+        bestScore = score; winnerIdx = i;
+      }
+    });
+  }
+  return {
+    type:"race", phase:r.phase,
+    mode:r.mode, amount:r.amount,
+    elapsedMs: r.phase==="running" ? now()-r.startAt : (r.phase==="finished" ? r.endAt - r.startAt : 0),
+    names: r.names,
+    cars: r.cars.map(c=>({ count:c.laps.length, durations:lapTimes(c.laps), finished:c.finished })),
+    winnerIdx
+  };
+}
+let lastBroadcast = 0;
+function broadcastState(force){
+  if(!shareConns.length) return;
+  if(!force && now() - lastBroadcast < 400) return;
+  lastBroadcast = now();
+  const p = broadcastPayload();
+  shareConns.forEach(c=>{ try{ if(c.open) c.send(p); }catch(e){} });
+}
+
+// ---------- Skjermmodus (mottaker) ----------
+function joinSpectator(code){
+  code = (code||"").trim().toUpperCase();
+  if(!code){ msg("Skriv inn delingskoden fra tidtakingen.", "err"); return; }
+  if(!peerLibOK()) return;
+  isSpectator = true;
+  document.querySelector(".tabs").style.display = "none";
+  ["viewSetup","viewRace","viewResults","viewHistory"].forEach(id=>document.getElementById(id).style.display="none");
+  document.getElementById("viewSpectator").style.display = "block";
+  document.getElementById("specCodePill").textContent = "Kode " + code;
+  const sp = new Peer(null, { debug: 0 });
+  sp.on("open", ()=>{
+    const c = sp.connect("bilbane-" + code, { reliable: true });
+    c.on("data", d => { if(d && d.type==="race") renderSpectator(d); });
+    c.on("close", ()=>{ document.getElementById("specInfo").textContent = "Forbindelsen ble brutt. Kobler til på nytt...";
+      setTimeout(()=>{ try{ sp.reconnect(); c.open && c.send({type:"hello"}); }catch(e){} }, 1500); });
+  });
+  sp.on("error", e => { document.getElementById("specInfo").textContent = "Fant ingen tidtaking med kode " + code + ". Sjekk koden og prøv igjen."; });
+}
+function renderSpectator(d){
+  document.getElementById("specClock").textContent = d.phase==="running" ? fmtTime(d.elapsedMs) : (d.phase==="finished" ? fmtTime(d.elapsedMs) + " 🏁" : fmtTime(0));
+  document.getElementById("specInfo").textContent =
+    d.phase==="running" ? (d.mode==="time" ? `Tidsbasert: ${d.amount} min` : `Rundebasert: ${d.amount} runder`)
+    : d.phase==="finished" ? "Løpet er ferdig 🏁" : "Venter på løpsstart...";
+  const gb = Math.min(...d.cars.map(c=>c.durations.length?Math.min(...c.durations):Infinity));
+  document.getElementById("specLanes").innerHTML = d.cars.map((c,i)=>{
+    const best = c.durations.length ? Math.min(...c.durations) : null;
+    const isWinner = i===d.winnerIdx;
+    return `<div class="card lane" style="border-left-color:${LANE_COLORS[i%LANE_COLORS.length]};${isWinner?'background:#1d2f52; border-color:#2563eb;':''}">
+      <div class="row" style="justify-content:space-between;">
+        <div><b>${d.names[i]}</b>${isWinner?'<span class="pill" style="background:#2563eb; font-weight:700;">🏆 VINNER</span>':''}</div>
+        <div class="big">${c.count} <span style="font-size:.9rem;color:#9fb3d1;">runder</span></div>
+      </div>
+      <div class="row" style="margin-top:4px; font-variant-numeric:tabular-nums;">
+        <span>Beste: <b class="${best!==null&&best===gb?'globalbest':''}" style="${best!==null&&best!==gb?'color:#fbbf24':''}">${best!==null?fmtLap(best):"-"}${best!==null&&best===gb?" 🏆":""}</b></span>
+      </div>
+    </div>`;
+  }).join("");
+}
+// automatisk skjermmodus via ?se=KODE i adressen
+(function autoSpectator(){
+  try{
+    const se = new URLSearchParams(location.search).get("se");
+    if(se) setTimeout(()=>joinSpectator(se), 300);
+  }catch(e){}
+})();
+
 setLaneCount(4);
 updateModeUI();
 renderLanes();
+// forrige banenavn som default
+(function initBane(){
+  const b = lastBane();
+  if(b) document.getElementById("baneName").value = b;
+})();
 
 // ---------- App-ikon og manifest (PWA), generert i filen ----------
 (function makeIconAndManifest(){
