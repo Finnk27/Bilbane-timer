@@ -102,6 +102,10 @@
     </div>
     <div id="simArea" style="display:none; margin-top:10px;">
       <label>Simulator (test uten kamera): tap for å registrere runde</label>
+      <div class="row" style="justify-content:space-between;">
+        <div class="big" id="simClock" style="color:#9fb3d1;">00:00.0</div>
+        <div id="simInfo" class="info"></div>
+      </div>
       <div class="row" id="simBtns"></div>
     </div>
   </div>
@@ -468,6 +472,9 @@ function tickLoop(){
   if(!r || r.phase!=="running") return;
   const elapsed = now() - r.startAt;
   document.getElementById("raceClock").textContent = fmtTime(elapsed);
+  const sc = document.getElementById("simClock");
+  if(sc && state.sim){ sc.textContent = fmtTime(elapsed); sc.style.color = "#e8eaf0";
+    document.getElementById("simInfo").textContent = raceInfoText(); }
   if(r.mode==="time" && elapsed >= r.durationMs){ finishRace(); return; }
   renderLanes();
   requestAnimationFrame(tickLoop);
@@ -485,7 +492,8 @@ function registerLap(laneIdx){
   if(r.mode==="laps" && car.laps.length >= r.lapsTarget){
     car.finished = true; car.finishTime = elapsed;
     beep(1500,0.2,0.4);
-    if(r.cars.every(c=>c.finished)) finishRace();
+    // første bil i mål avslutter hele løpet
+    finishRace();
   }
 }
 
@@ -496,6 +504,8 @@ function finishRace(){
   r.endAt = now();
   const total = r.endAt - r.startAt;
   r.cars.forEach(c=>{ if(!c.finished){ c.finished = true; c.finishTime = total; } });
+  const sc = document.getElementById("simClock");
+  if(sc && state.sim){ sc.textContent = fmtTime(total) + " 🏁"; }
   finishSignal();
   msg("Løpet er ferdig! 🏁", "ok");
   state.result = snapshotResult(r, total);
@@ -513,6 +523,8 @@ function abortRace(){
     state.race = null;
     document.getElementById("countdownOverlay").style.display = "none";
     document.getElementById("btnStart").disabled = false;
+    const sc = document.getElementById("simClock");
+    if(sc){ sc.textContent = "00:00.0"; sc.style.color = "#9fb3d1"; }
     msg("Løpet ble avbrutt.");
   }
 }
@@ -530,7 +542,19 @@ function renderLanes(){
   const durations = r.cars.map(c=>lapTimes(c.laps));
   const globalBest = Math.min(...durations.map(d=>d.length?Math.min(...d):Infinity));
   const elapsed = r.phase==="running" ? now()-r.startAt : (r.phase==="finished" ? r.endAt - r.startAt : 0);
+  // vinner når løpet er ferdig: flest runder, kortest totaltid
+  let winnerIdx = -1;
+  if(r.phase==="finished"){
+    let bestScore = null;
+    r.cars.forEach((c,i)=>{
+      const score = { laps:c.laps.length, t:c.finishTime };
+      if(bestScore===null || score.laps>bestScore.laps || (score.laps===bestScore.laps && score.t<bestScore.t)){
+        bestScore = score; winnerIdx = i;
+      }
+    });
+  }
   el.innerHTML = r.cars.map((c,i)=>{
+    const isWinner = i===winnerIdx;
     const d = durations[i];
     const last = d.length ? d[d.length-1] : null;
     const best = bestLapOf(c.laps);
@@ -539,9 +563,9 @@ function renderLanes(){
       const isBest = l===best;
       return `<div><span>R${li+1}</span><span class="${isBest?'best':''}">${fmtLap(l)}${isBest?' ⭐':''}</span></div>`;
     }).reverse().join("");
-    return `<div class="card lane" style="border-left-color:${LANE_COLORS[i]}">
+    return `<div class="card lane" style="border-left-color:${LANE_COLORS[i]};${isWinner?'background:#1d2f52; border-color:#2563eb;':''}">
       <div class="row" style="justify-content:space-between;">
-        <div><b>${r.names[i]}</b>${c.finished?'<span class="pill">MÅL</span>':''}</div>
+        <div><b>${r.names[i]}</b>${isWinner?'<span class="pill" style="background:#2563eb; font-weight:700;">🏆 VINNER</span>':(c.finished?'<span class="pill">MÅL</span>':'')}</div>
         <div style="text-align:right;font-variant-numeric:tabular-nums;">
           <div class="big">${c.laps.length} <span style="font-size:.9rem;color:#9fb3d1;">runder</span></div>
           <div style="color:#9fb3d1;">Totalt: ${fmtTime(c.finishTime ?? elapsed)}</div>
@@ -588,8 +612,9 @@ function renderResultSummary(){
     <p><b>🏆 Vinner: ${winner.name}</b> med ${winner.laps.length} runder på ${fmtTime(winner.totalMs)}</p>
     <p class="info">Dato: ${new Date(res.date).toLocaleString("nb-NO")}</p>
     <table><tr><th>Bil</th><th>Runder</th><th>Beste rundetid</th><th>Totaltid</th></tr>${
-    res.cars.map((c)=>{ const d=lapTimes(c.laps); const b=d.length?Math.min(...d):null;
-      return `<tr><td>${c.name}</td><td>${c.laps.length}</td><td class="${b!==null&&b===gb?'best':''}">${b!==null?fmtLap(b):"-"}${b!==null&&b===gb?" 🏆":""}</td><td>${fmtTime(c.totalMs)}</td></tr>`;
+    res.cars.map((c)=>{ const d=lapTimes(c.laps); const b=d.length?Math.min(...d):null; const bi=b!==null?d.indexOf(b):null;
+      const isWinner = c===winner;
+      return `<tr${isWinner?' style="background:rgba(37,99,235,.25); font-weight:700;"':''}><td>${c.name}${isWinner?" 🏆":""}</td><td>${c.laps.length}</td><td class="${b!==null&&b===gb?'best':''}">${b!==null?fmtLap(b):"-"}${b!==null?` (R${bi+1})`:""}${b!==null&&b===gb?" 🏆":""}</td><td>${fmtTime(c.totalMs)}</td></tr>`;
     }).join("")}</table>`;
 }
 
@@ -626,12 +651,20 @@ function renderHistory(){
   if(!hist.length){ el.innerHTML = '<div class="msg">Ingen lagrede løp ennå.</div>'; return; }
   el.innerHTML = hist.slice().reverse().map((r,ri)=>{
     const idx = hist.length-1-ri;
+    const cars = [...r.cars].sort((a,b)=>(b.laps.length-a.laps.length) || (a.totalMs-b.totalMs));
+    const winner = cars[0];
+    const list = cars.map(c=>{
+      const isWinner = c===winner;
+      return isWinner
+        ? `<span style="background:rgba(37,99,235,.35); font-weight:700; border-radius:6px; padding:2px 8px;">🏆 ${c.name}: ${c.laps.length} runder</span>`
+        : `<span>${c.name}: ${c.laps.length} runder</span>`;
+    }).join(" · ");
     return `<div class="card" style="margin:8px 0;">
       <div class="row" style="justify-content:space-between;">
         <b>${new Date(r.date).toLocaleString("nb-NO")}</b>
         <button class="danger" onclick="deleteRace(${idx})">Slett</button>
       </div>
-      <div class="info">${r.mode==="time"?r.amount+" min":r.amount+" runder"} · ${r.cars.map(c=>`${c.name}: ${c.laps.length} runder`).join(" · ")}</div>
+      <div class="info">${r.mode==="time"?r.amount+" min":r.amount+" runder"} · ${list}</div>
     </div>`;
   }).join("");
 }
