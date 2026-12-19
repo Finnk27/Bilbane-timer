@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="no">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#0f1218" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Bilbane" />
+<title>Bilbane Rundetid</title>
+<style>
+  :root { font-family: -apple-system, system-ui, sans-serif; color:#e8eaf0; background:#0f1218; }
+  * { box-sizing: border-box; margin:0; padding:0; }
+  body { padding:12px; max-width:900px; margin:0 auto; }
+  h1 { font-size:1.3rem; margin-bottom:10px; }
+  h2 { font-size:1rem; margin:14px 0 8px; color:#9fb3d1; }
+  button { background:#24344d; color:#fff; border:none; border-radius:10px; padding:12px 16px; font-size:1rem; margin:4px 4px 4px 0; cursor:pointer; }
+  button.primary { background:#2563eb; font-weight:600; }
+  button.danger { background:#b91c1c; }
+  button.active { outline:2px solid #2563eb; }
+  button:disabled { opacity:.4; }
+  input, select { background:#1a2230; color:#fff; border:1px solid #33415c; border-radius:8px; padding:10px; font-size:1rem; }
+  input[type=number] { width:110px; }
+  label { display:block; margin:8px 0 2px; color:#9fb3d1; font-size:.85rem; }
+  .card { background:#161c28; border:1px solid #263043; border-radius:14px; padding:14px; margin-bottom:12px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .tabs { display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap; }
+  #videoWrap { position:relative; border-radius:12px; overflow:hidden; background:#000; touch-action:none; }
+  video { width:100%; display:block; }
+  #zoneCanvas { position:absolute; inset:0; width:100%; height:100%; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  th,td { padding:6px 8px; text-align:left; border-bottom:1px solid #263043; }
+  .lane { border-left:5px solid; padding-left:10px; margin-bottom:10px; }
+  .big { font-size:1.6rem; font-weight:700; font-variant-numeric:tabular-nums; }
+  .best { color:#fbbf24; font-weight:700; }
+  .globalbest { background:rgba(251,191,36,.15); border-radius:6px; padding:1px 6px; }
+  .pill { font-size:.75rem; background:#24344d; border-radius:999px; padding:2px 10px; margin-left:6px; }
+  .laps { max-height:110px; overflow-y:auto; font-size:.8rem; color:#c7d2e4; font-variant-numeric:tabular-nums; }
+  .laps div { display:flex; justify-content:space-between; padding:1px 4px; }
+  .laps .best { color:#fbbf24; }
+  .msg { padding:10px; border-radius:8px; background:#1e293b; margin:8px 0; font-size:.9rem; }
+  .err { background:#7f1d1d; }
+  .ok { background:#14532d; }
+  .info { font-size:.85rem; color:#9fb3d1; line-height:1.5; }
+</style>
+</head>
+<body>
+<h1>🏁 Bilbane Rundetid</h1>
+<div class="tabs">
+  <button id="tabSetup" class="active" onclick="showTab('setup')">Oppsett</button>
+  <button id="tabRace" onclick="showTab('race')">Løp</button>
+  <button id="tabResults" onclick="showTab('results')">Resultater</button>
+  <button id="tabHistory" onclick="showTab('history')">Historikk</button>
+</div>
+
+<div id="viewSetup">
+  <div class="card">
+    <h2 style="margin-top:0;">Bane og løp</h2>
+    <div class="row">
+      <div>
+        <label>Antall spor/baner</label>
+        <select id="laneCount" onchange="setLaneCount(+this.value)">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4" selected>4</option>
+        </select>
+      </div>
+      <div>
+        <label>Løpsmodus</label>
+        <select id="mode" onchange="updateModeUI()">
+          <option value="time">Tidsbasert (kjør så lenge du vil)</option>
+          <option value="laps">Rundebasert (fast antall runder)</option>
+        </select>
+      </div>
+      <div>
+        <label id="amountLabel">Antall minutter</label>
+        <input type="number" id="raceAmount" value="5" min="1" step="1" />
+      </div>
+      <div>
+        <label>Nedtelling (sek)</label>
+        <input type="number" id="countdown" value="3" min="1" max="10" />
+      </div>
+    </div>
+    <div class="card" style="margin:12px 0 0; background:#111722;">
+      <label>Bilnavn</label>
+      <div id="carNames"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0;">Kamera og soner</h2>
+    <button class="primary" onclick="startCamera()">Slå på kamera</button>
+    <button onclick="toggleSim()" id="simBtn">Simulator: AV</button>
+    <span id="camStatus" class="pill"></span>
+    <p class="info" style="margin-top:8px;">
+      Når kameraet er på: velg bil under «Tegn sone», og dra med fingeren over bilens spor der den krysser mållinjen. Gjør dette for hver bil.
+    </p>
+    <div id="videoWrap" style="display:none; margin-top:10px;">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="zoneCanvas"></canvas>
+    </div>
+    <div id="simArea" style="display:none; margin-top:10px;">
+      <label>Simulator (test uten kamera): tap for å registrere runde</label>
+      <div class="row" id="simBtns"></div>
+    </div>
+  </div>
+
+  <div class="card" id="zoneCard" style="display:none;">
+    <h2 style="margin-top:0;">Tegn sone</h2>
+    <div class="row" id="lanePick"></div>
+    <label>Følsomhet (lavere verdi = mer følsom): <span id="sensVal">30</span></label>
+    <input type="range" id="sens" min="5" max="80" value="30" style="width:100%" oninput="state.sens=+this.value; document.getElementById('sensVal').textContent=this.value" />
+    <label>Minimumstid mellom runder (sek)</label>
+    <input type="number" id="minLap" value="2" step="0.5" min="0.5" />
+  </div>
+
+  <div style="margin-bottom:20px;">
+    <button class="primary" onclick="gotoRace()">Til løp →</button>
+  </div>
+</div>
+
+<div id="viewRace" style="display:none;">
+  <div class="card">
+    <div class="row" style="justify-content:space-between;">
+      <div>
+        <div class="big" id="raceClock">00:00.0</div>
+        <div id="raceInfo" style="color:#9fb3d1;font-size:.85rem;"></div>
+      </div>
+      <div>
+        <button class="primary" id="btnStart" onclick="startRace()">Start</button>
+        <button class="danger" onclick="abortRace()">Avbryt</button>
+      </div>
+    </div>
+  </div>
+  <div id="countdownOverlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.85); align-items:center; justify-content:center; z-index:50; flex-direction:column;">
+    <div style="font-size:8rem; font-weight:800;" id="countNum">3</div>
+  </div>
+  <div id="lanesLive"></div>
+</div>
+
+<div id="viewResults" style="display:none;">
+  <div class="card" id="resultSummary"></div>
+  <div class="card">
+    <h2 style="margin-top:0;">Lagre i samlet resultatfil</h2>
+    <p class="info">Resultatet legges til i historikken (lagret lokalt på telefonen). Alle lagrede løp eksporteres samlet som én CSV-fil som åpner i Excel/Numbers.</p>
+    <div class="row">
+      <button class="primary" onclick="saveResult()">Lagre resultat</button>
+      <button onclick="showTab('history')">Vis historikk</button>
+    </div>
+    <div id="saveMsg"></div>
+  </div>
+</div>
+
+<div id="viewHistory" style="display:none;">
+  <div class="card">
+    <div class="row">
+      <button class="primary" onclick="exportCSV()">Eksporter samlet CSV</button>
+      <button class="danger" onclick="clearHistory()">Slett all historikk</button>
+    </div>
+    <div id="historyList" style="margin-top:10px;"></div>
+  </div>
+</div>
+
+<div id="globalMsg"></div>
+
+<script>
+"use strict";
+
+// ---------- Konfigurasjon ----------
+const LANE_COLORS = ["#f87171","#60a5fa","#4ade80","#fbbf24","#c084fc","#f97316"];
+const LS_KEY = "bilbane_rundetid_history";
+let memHistory = []; // reserve når localStorage er blokkert (f.eks. i forhåndsvisning)
+function storageOK(){
+  try{ localStorage.setItem("__bilbane_t","1"); localStorage.removeItem("__bilbane_t"); return true; }
+  catch(e){ return false; }
+}
+
+const state = {
+  tab: "setup",
+  laneCount: 4,
+  activeLane: 0,
+  sens: 30,
+  zones: [],                        // {x,y,w,h} normalisert 0..1, per spor
+  camRunning: false,
+  sim: false,
+  race: null,
+  result: null,
+};
+
+// ---------- Hjelpefunksjoner ----------
+const pad = (n,l=2)=>String(n).padStart(l,"0");
+function fmtTime(ms){
+  const t = Math.max(0, ms);
+  const m = Math.floor(t/60000), s = Math.floor(t%60000/1000), d = Math.floor(t%1000/100);
+  return `${pad(m)}:${pad(s)}.${d}`;
+}
+function fmtLap(ms){
+  const t = Math.max(0, ms);
+  if (t < 60000){ const s=Math.floor(t/1000), h=Math.floor(t%1000/10); return `${s}.${pad(h)}`; }
+  const m=Math.floor(t/60000), s=Math.floor(t%60000/1000), h=Math.floor(t%1000/10);
+  return `${m}:${pad(s)}.${pad(h)}`;
+}
+function msg(text, cls="msg"){
+  const el = document.getElementById("globalMsg");
+  el.innerHTML = `<div class="${cls}">${text}</div>`;
+  setTimeout(()=>{ el.innerHTML=""; }, 5000);
+}
+function now(){ return performance.now(); }
+
+// ---------- Lyd ----------
+let audioCtx = null;
+function beep(freq=880, dur=0.15, vol=0.4){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = freq; o.type = "sine";
+    o.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  }catch(e){}
+}
+function startSignal(){ beep(440,0.4,0.5); setTimeout(()=>beep(880,0.4,0.5),120); }
+function finishSignal(){ [660,660,660,990].forEach((f,i)=>setTimeout(()=>beep(f,0.25,0.5), i*180)); }
+
+// ---------- Antall spor ----------
+function setLaneCount(n){
+  n = Math.min(4, Math.max(1, n));
+  state.laneCount = n;
+  state.activeLane = 0;
+  // behold eksisterende soner der det går, fyll ut/nullstill resten
+  const old = state.zones;
+  state.zones = [];
+  for(let i=0;i<n;i++) state.zones.push(old[i] || null);
+  renderCarNames(); renderLanePick(); drawZones(); buildSimBtns();
+}
+
+// ---------- Kamera og soner ----------
+const video = document.getElementById("video");
+const zoneCanvas = document.getElementById("zoneCanvas");
+const zctx = zoneCanvas.getContext("2d");
+
+async function startCamera(){
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ideal:"environment"} }, audio:false });
+    video.srcObject = stream;
+    await video.play();
+    state.camRunning = true;
+    document.getElementById("videoWrap").style.display = "block";
+    document.getElementById("zoneCard").style.display = "block";
+    document.getElementById("camStatus").textContent = "Kamera PÅ";
+    fitZoneCanvas();
+    startDetectionLoop();
+  }catch(e){
+    msg("Kunne ikke åpne kamera her: " + e.message + ". I forhåndsvisning er kamera ofte blokkert. Bruk simulatoren, eller åpne appen via en nettadresse i Safari (se instruksjoner).", "err");
+  }
+}
+function fitZoneCanvas(){
+  const r = video.getBoundingClientRect();
+  zoneCanvas.width = Math.round(r.width); zoneCanvas.height = Math.round(r.height);
+  drawZones();
+}
+window.addEventListener("resize", ()=>{ if(state.camRunning) fitZoneCanvas(); });
+
+function drawZones(){
+  zctx.clearRect(0,0,zoneCanvas.width,zoneCanvas.height);
+  state.zones.forEach((z,i)=>{
+    if(!z) return;
+    const x=z.x*zoneCanvas.width, y=z.y*zoneCanvas.height, w=z.w*zoneCanvas.width, h=z.h*zoneCanvas.height;
+    zctx.strokeStyle = LANE_COLORS[i];
+    zctx.lineWidth = 3;
+    zctx.setLineDash(i===state.activeLane ? [] : [6,4]);
+    zctx.strokeRect(x,y,w,h);
+    zctx.fillStyle = LANE_COLORS[i];
+    zctx.font = "bold 14px sans-serif";
+    zctx.fillText(String(i+1), x+4, y+16);
+  });
+}
+
+let drawing = null;
+function pointerPos(e){
+  const r = zoneCanvas.getBoundingClientRect();
+  const p = e.touches ? e.touches[0] : e;
+  return { x:(p.clientX-r.left)/r.width, y:(p.clientY-r.top)/r.height };
+}
+function onDown(e){ e.preventDefault(); drawing = pointerPos(e); }
+function onMove(e){
+  if(!drawing) return; e.preventDefault();
+  const p = pointerPos(e);
+  state.zones[state.activeLane] = {
+    x: Math.min(drawing.x,p.x), y: Math.min(drawing.y,p.y),
+    w: Math.abs(p.x-drawing.x), h: Math.abs(p.y-drawing.y)
+  };
+  drawZones();
+}
+function onUp(){
+  if(drawing && state.zones[state.activeLane] && state.zones[state.activeLane].w < 0.01) {
+    state.zones[state.activeLane] = null; drawZones();
+  }
+  drawing = null;
+}
+zoneCanvas.addEventListener("touchstart",onDown,{passive:false});
+zoneCanvas.addEventListener("touchmove",onMove,{passive:false});
+zoneCanvas.addEventListener("touchend",onUp);
+zoneCanvas.addEventListener("mousedown",onDown);
+zoneCanvas.addEventListener("mousemove",onMove);
+zoneCanvas.addEventListener("mouseup",onUp);
+
+// ---------- Bevegelsesdeteksjon ----------
+const detCanvas = document.createElement("canvas");
+const dctx = detCanvas.getContext("2d", { willReadFrequently: true });
+const DET_W = 320;
+let prevFrame = null;
+
+function sampleFrame(){
+  if(!state.camRunning || video.readyState < 2) return null;
+  const vh = Math.round(DET_W * video.videoHeight / video.videoWidth) || 240;
+  detCanvas.width = DET_W; detCanvas.height = vh;
+  dctx.drawImage(video, 0, 0, DET_W, vh);
+  return dctx.getImageData(0,0,DET_W,vh);
+}
+
+function zoneDiff(zone, img){
+  const x0 = Math.floor(zone.x*img.width), y0 = Math.floor(zone.y*img.height);
+  const x1 = Math.min(img.width, x0 + Math.max(2,Math.floor(zone.w*img.width)));
+  const y1 = Math.min(img.height, y0 + Math.max(2,Math.floor(zone.h*img.height)));
+  let sum=0,n=0;
+  for(let y=y0;y<y1;y+=2){
+    for(let x=x0;x<x1;x+=2){
+      const i=(y*img.width+x)*4;
+      sum += Math.abs(img.data[i]-prevFrame.data[i]) + Math.abs(img.data[i+1]-prevFrame.data[i+1]) + Math.abs(img.data[i+2]-prevFrame.data[i+2]);
+      n++;
+    }
+  }
+  return n ? sum/n/3 : 0;
+}
+
+let detRAF = null;
+function startDetectionLoop(){
+  if(detRAF) return;
+  const loop = ()=>{
+    detRAF = requestAnimationFrame(loop);
+    const img = sampleFrame();
+    if(!img) return;
+    if(prevFrame && prevFrame.width===img.width){
+      state.zones.forEach((z,i)=>{
+        if(!z) return;
+        const d = zoneDiff(z, img);
+        const r = state.race;
+        if(r && r.phase==="running" && !r.cars[i].finished && d > state.sens){
+          registerLap(i);
+        }
+      });
+    }
+    prevFrame = img;
+  };
+  detRAF = requestAnimationFrame(loop);
+}
+
+// ---------- Oppsett-UI ----------
+function updateModeUI(){
+  const isTime = document.getElementById("mode").value === "time";
+  document.getElementById("amountLabel").textContent = isTime ? "Antall minutter" : "Antall runder";
+  const amt = document.getElementById("raceAmount");
+  amt.value = isTime ? 5 : 20;
+  amt.min = 1;
+}
+function renderLanePick(){
+  const el = document.getElementById("lanePick");
+  el.innerHTML = "";
+  for(let i=0;i<state.laneCount;i++){
+    const b = document.createElement("button");
+    b.innerHTML = `<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${LANE_COLORS[i]};vertical-align:-1px;margin-right:6px;"></span>Bil ${i+1}`;
+    if(i===state.activeLane) b.classList.add("active");
+    b.onclick = ()=>{ state.activeLane=i; renderLanePick(); drawZones(); };
+    el.appendChild(b);
+  }
+}
+function renderCarNames(){
+  const el = document.getElementById("carNames");
+  el.innerHTML = "";
+  for(let i=0;i<state.laneCount;i++){
+    const wrap = document.createElement("div");
+    wrap.className = "row";
+    wrap.innerHTML = `<label style="margin:0;width:44px;"><span style="color:${LANE_COLORS[i]};">●</span> ${i+1}</label><input style="flex:1;min-width:140px;" id="carName${i}" value="Bil ${i+1}" />`;
+    el.appendChild(wrap);
+  }
+}
+function buildSimBtns(){
+  const btns = document.getElementById("simBtns");
+  btns.innerHTML = "";
+  for(let i=0;i<state.laneCount;i++){
+    const b = document.createElement("button");
+    b.textContent = "Bil "+(i+1);
+    b.style.background = LANE_COLORS[i]; b.style.color="#111";
+    b.onclick = ()=>{ if(state.race && state.race.phase==="running" && !state.race.cars[i].finished) registerLap(i); };
+    btns.appendChild(b);
+  }
+}
+function toggleSim(){
+  state.sim = !state.sim;
+  document.getElementById("simBtn").textContent = "Simulator: " + (state.sim?"PÅ":"AV");
+  document.getElementById("simArea").style.display = state.sim ? "block" : "none";
+  buildSimBtns();
+}
+
+// ---------- Løp ----------
+function gotoRace(){ showTab("race"); }
+
+function newRace(){
+  const n = state.laneCount;
+  const mode = document.getElementById("mode").value;
+  const amount = Math.max(1, Math.floor(+document.getElementById("raceAmount").value || 1));
+  const minLap = (+document.getElementById("minLap").value || 2) * 1000;
+  const names = [];
+  for(let i=0;i<n;i++) names.push(document.getElementById("carName"+i).value || ("Bil "+(i+1)));
+  return {
+    mode, amount, minLap, names,
+    durationMs: mode==="time" ? amount*60000 : null,
+    lapsTarget: mode==="laps" ? amount : null,
+    phase: "idle",
+    startAt: 0, countdownEnd: 0, endAt: 0,
+    cars: Array.from({length:n},()=>({ laps:[], lastTrig:-1e9, finished:false, finishTime:null })),
+  };
+}
+
+function startRace(){
+  if(!state.camRunning && !state.sim){ msg("Slå på kamera eller aktiver simulator først (fanen Oppsett).", "err"); showTab("setup"); return; }
+  const zonesOk = state.sim || state.zones.every(z=>z && z.w>0.01 && z.h>0.01);
+  if(!zonesOk){ msg("Tegn sone for hver bil i Oppsett-fanen først.", "err"); showTab("setup"); return; }
+  state.race = newRace();
+  const r = state.race;
+  renderLanes();
+  const cd = Math.max(1, Math.floor(+document.getElementById("countdown").value || 3));
+  r.phase = "countdown";
+  r.countdownEnd = now() + cd*1000;
+  const overlay = document.getElementById("countdownOverlay");
+  overlay.style.display = "flex";
+  let lastShown = cd+1;
+  (function cdLoop(){
+    if(r.phase!=="countdown"){ overlay.style.display="none"; return; }
+    const remain = r.countdownEnd - now();
+    const disp = Math.ceil(remain/1000);
+    if(disp !== lastShown && disp > 0){ lastShown = disp; document.getElementById("countNum").textContent = disp; beep(660,0.12,0.35); }
+    if(remain <= 0){
+      overlay.style.display = "none";
+      r.phase = "running";
+      r.startAt = now();
+      startSignal();
+      r.cars.forEach(c=>c.lastTrig = r.startAt);
+      tickLoop();
+      return;
+    }
+    requestAnimationFrame(cdLoop);
+  })();
+  document.getElementById("btnStart").disabled = true;
+  document.getElementById("raceInfo").textContent = raceInfoText();
+  prevFrame = null;
+}
+
+function raceInfoText(){
+  const r = state.race; if(!r) return "";
+  return r.mode==="time" ? `Tidsbasert: ${r.amount} min · ${r.names.length} biler` : `Rundebasert: ${r.lapsTarget} runder · ${r.names.length} biler`;
+}
+
+function tickLoop(){
+  const r = state.race;
+  if(!r || r.phase!=="running") return;
+  const elapsed = now() - r.startAt;
+  document.getElementById("raceClock").textContent = fmtTime(elapsed);
+  if(r.mode==="time" && elapsed >= r.durationMs){ finishRace(); return; }
+  renderLanes();
+  requestAnimationFrame(tickLoop);
+}
+
+function registerLap(laneIdx){
+  const r = state.race;
+  const t = now();
+  const car = r.cars[laneIdx];
+  if(t - car.lastTrig < r.minLap) return;
+  car.lastTrig = t;
+  const elapsed = t - r.startAt;
+  car.laps.push(elapsed);
+  beep(1200, 0.08, 0.3);
+  if(r.mode==="laps" && car.laps.length >= r.lapsTarget){
+    car.finished = true; car.finishTime = elapsed;
+    beep(1500,0.2,0.4);
+    if(r.cars.every(c=>c.finished)) finishRace();
+  }
+}
+
+function finishRace(){
+  const r = state.race;
+  if(!r || r.phase!=="running") return;
+  r.phase = "finished";
+  r.endAt = now();
+  const total = r.endAt - r.startAt;
+  r.cars.forEach(c=>{ if(!c.finished){ c.finished = true; c.finishTime = total; } });
+  finishSignal();
+  msg("Løpet er ferdig! 🏁", "ok");
+  state.result = snapshotResult(r, total);
+  document.getElementById("btnStart").disabled = false;
+  renderLanes();
+  showTab("results");
+}
+
+function abortRace(){
+  if(state.race && state.race.phase!=="idle"){
+    state.race = null;
+    document.getElementById("countdownOverlay").style.display = "none";
+    document.getElementById("btnStart").disabled = false;
+    msg("Løpet ble avbrutt.");
+  }
+}
+
+function bestLapOf(laps){ return lapTimes(laps).length ? Math.min(...lapTimes(laps)) : null; }
+// rundetider = intervall mellom passeringer, ikke passeringstid
+function lapTimes(laps){
+  return laps.map((l,i)=> l - (i>0 ? laps[i-1] : 0));
+}
+
+function renderLanes(){
+  const r = state.race;
+  const el = document.getElementById("lanesLive");
+  if(!r){ el.innerHTML = '<div class="msg">Velg oppsett og trykk Start. Husk: kamera må være slått på (eller simulator aktivert) og soner tegnet.</div>'; return; }
+  const durations = r.cars.map(c=>lapTimes(c.laps));
+  const globalBest = Math.min(...durations.map(d=>d.length?Math.min(...d):Infinity));
+  const elapsed = r.phase==="running" ? now()-r.startAt : (r.phase==="finished" ? r.endAt - r.startAt : 0);
+  el.innerHTML = r.cars.map((c,i)=>{
+    const d = durations[i];
+    const last = d.length ? d[d.length-1] : null;
+    const best = bestLapOf(c.laps);
+    const bestGlobal = best!==null && best===globalBest;
+    const lapList = d.map((l,li)=>{
+      const isBest = l===best;
+      return `<div><span>R${li+1}</span><span class="${isBest?'best':''}">${fmtLap(l)}${isBest?' ⭐':''}</span></div>`;
+    }).reverse().join("");
+    return `<div class="card lane" style="border-left-color:${LANE_COLORS[i]}">
+      <div class="row" style="justify-content:space-between;">
+        <div><b>${r.names[i]}</b>${c.finished?'<span class="pill">MÅL</span>':''}</div>
+        <div style="text-align:right;font-variant-numeric:tabular-nums;">
+          <div class="big">${c.laps.length} <span style="font-size:.9rem;color:#9fb3d1;">runder</span></div>
+          <div style="color:#9fb3d1;">Totalt: ${fmtTime(c.finishTime ?? elapsed)}</div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:6px; font-variant-numeric:tabular-nums;">
+        <span>Siste: <b>${last!==null?fmtLap(last):"-"}</b></span>
+        <span>Best: <b class="${bestGlobal?'globalbest':''}" style="${best!==null&&!bestGlobal?'color:#fbbf24':''}">${best!==null?fmtLap(best):"-"}${bestGlobal?" 🏆":""}</b></span>
+      </div>
+      <div class="laps">${lapList}</div>
+    </div>`;
+  }).join("");
+}
+
+// ---------- Resultater og samlet fil ----------
+function snapshotResult(r, total){
+  return {
+    date: new Date().toISOString(),
+    mode: r.mode, amount: r.amount,
+    totalMs: Math.round(total),
+    cars: r.names.map((n,i)=>({
+      name: n, laps: r.cars[i].laps.map(l=>Math.round(l)),
+      totalMs: Math.round(r.cars[i].finishTime ?? total),
+    })),
+  };
+}
+
+function renderResultSummary(){
+  const el = document.getElementById("resultSummary");
+  const res = state.result;
+  if(!res){ el.innerHTML = '<div class="msg">Ingen resultat å vise. Kjør et løp først.</div>'; return; }
+  const winner = [...res.cars].sort((a,b)=>(b.laps.length-a.laps.length) || (a.totalMs-b.totalMs))[0];
+  const gb = Math.min(...res.cars.map(c=>{ const d=lapTimes(c.laps); return d.length?Math.min(...d):Infinity; }));
+  el.innerHTML = `<h2 style="margin-top:0;">Sluttresultat</h2>
+    <p><b>🏆 Vinner: ${winner.name}</b> med ${winner.laps.length} runder på ${fmtTime(winner.totalMs)}</p>
+    <p class="info">Dato: ${new Date(res.date).toLocaleString("nb-NO")}</p>
+    <table><tr><th>Bil</th><th>Runder</th><th>Beste rundetid</th><th>Totaltid</th></tr>${
+    res.cars.map((c)=>{ const d=lapTimes(c.laps); const b=d.length?Math.min(...d):null;
+      return `<tr><td>${c.name}</td><td>${c.laps.length}</td><td class="${b!==null&&b===gb?'best':''}">${b!==null?fmtLap(b):"-"}${b!==null&&b===gb?" 🏆":""}</td><td>${fmtTime(c.totalMs)}</td></tr>`;
+    }).join("")}</table>`;
+}
+
+function saveResult(){
+  if(!state.result){ msg("Ingen resultat å lagre.", "err"); return; }
+  const hist = loadHistory();
+  hist.push(state.result);
+  const persisted = persistHistory(hist);
+  state.result = null;
+  document.getElementById("saveMsg").innerHTML = persisted
+    ? '<div class="msg ok">Lagret i historikken ✅</div>'
+    : '<div class="msg ok">Lagret midlertidig i denne økten (forhåndsvisning blokkerer permanent lagring; via adresse i Safari lagres det permanent).</div>';
+  renderHistory();
+}
+
+function loadHistory(){
+  try{
+    const h = JSON.parse(localStorage.getItem(LS_KEY));
+    if(Array.isArray(h)) return h;
+  }catch(e){}
+  return memHistory;
+}
+
+function persistHistory(hist){
+  if(storageOK()){
+    try{ localStorage.setItem(LS_KEY, JSON.stringify(hist)); return true; }catch(e){}
+  }
+  memHistory = hist;
+  return false;
+}
+
+function renderHistory(){
+  const hist = loadHistory();
+  const el = document.getElementById("historyList");
+  if(!hist.length){ el.innerHTML = '<div class="msg">Ingen lagrede løp ennå.</div>'; return; }
+  el.innerHTML = hist.slice().reverse().map((r,ri)=>{
+    const idx = hist.length-1-ri;
+    return `<div class="card" style="margin:8px 0;">
+      <div class="row" style="justify-content:space-between;">
+        <b>${new Date(r.date).toLocaleString("nb-NO")}</b>
+        <button class="danger" onclick="deleteRace(${idx})">Slett</button>
+      </div>
+      <div class="info">${r.mode==="time"?r.amount+" min":r.amount+" runder"} · ${r.cars.map(c=>`${c.name}: ${c.laps.length} runder`).join(" · ")}</div>
+    </div>`;
+  }).join("");
+}
+
+function deleteRace(i){
+  const hist = loadHistory(); hist.splice(i,1);
+  persistHistory(hist);
+  renderHistory();
+}
+function clearHistory(){
+  if(confirm("Slette ALL historikk?")){ memHistory=[]; localStorage.removeItem(LS_KEY); renderHistory(); }
+}
+
+function exportCSV(){
+  const hist = loadHistory();
+  if(!hist.length){ msg("Ingen løp å eksportere.", "err"); return; }
+  const rows = [["Dato","Løpsmodus","Mengde","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Rundetider (sek)"]];
+  hist.forEach(r=>{
+    r.cars.forEach(c=>{
+      rows.push([
+        new Date(r.date).toLocaleString("nb-NO"),
+        r.mode==="time"?"Tid":"Runder",
+        r.mode==="time"? r.amount+" min" : r.amount+" runder",
+        c.name,
+        c.laps.length,
+        (c.totalMs/1000).toFixed(2),
+        c.laps.length ? (Math.min(...lapTimes(c.laps))/1000).toFixed(2) : "",
+        lapTimes(c.laps).map(l=>(l/1000).toFixed(2)).join(" | "),
+      ]);
+    });
+  });
+  const csv = "\uFEFF" + rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\r\n");
+  const blob = new Blob([csv], { type:"text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "bilbane_resultater.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  msg("CSV-fil generert.", "ok");
+}
+
+// ---------- Faner ----------
+function showTab(t){
+  state.tab = t;
+  ["setup","race","results","history"].forEach(v=>{
+    document.getElementById("view"+v.charAt(0).toUpperCase()+v.slice(1)).style.display = v===t ? "block" : "none";
+    document.getElementById("tab"+v.charAt(0).toUpperCase()+v.slice(1)).classList.toggle("active", v===t);
+  });
+  if(t==="race"){ renderLanes(); document.getElementById("raceInfo").textContent = state.race ? raceInfoText() : "Ingen løp startet"; }
+  if(t==="results") renderResultSummary();
+  if(t==="history") renderHistory();
+}
+
+setLaneCount(4);
+updateModeUI();
+renderLanes();
+
+// ---------- App-ikon og manifest (PWA), generert i filen ----------
+(function makeIconAndManifest(){
+  try{
+    // tegn ikon: mørk bakgrunn + rutete flagg
+    const c = document.createElement("canvas"); c.width = 512; c.height = 512;
+    const x = c.getContext("2d");
+    x.fillStyle = "#0f1218"; x.fillRect(0,0,512,512);
+    x.fillStyle = "#2563eb"; x.fillRect(0,0,512,28);
+    const s = 64;
+    for(let i=0;i<4;i++) for(let j=0;j<4;j++){
+      x.fillStyle = (i+j)%2 ? "#e8eaf0" : "#111827";
+      x.fillRect(96+i*s, 152+j*s, s, s);
+    }
+    x.fillStyle = "#fbbf24";
+    x.fillRect(96,152,10,4*s);
+    const dataURL = c.toDataURL("image/png");
+    // iOS hjem-skjerm-ikon
+    const touch = document.createElement("link");
+    touch.rel = "apple-touch-icon";
+    touch.href = dataURL;
+    document.head.appendChild(touch);
+    // favicon + manifest for Android/Chrome
+    const fav = document.createElement("link");
+    fav.rel = "icon"; fav.href = dataURL;
+    document.head.appendChild(fav);
+    const manifest = {
+      name: "Bilbane Rundetid",
+      short_name: "Bilbane",
+      start_url: ".", display: "standalone",
+      background_color: "#0f1218", theme_color: "#0f1218",
+      icons: [{ src: dataURL, sizes: "512x512", type: "image/png", purpose: "any" }]
+    };
+    const mURL = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type:"application/manifest+json" }));
+    const ml = document.createElement("link");
+    ml.rel = "manifest"; ml.href = mURL;
+    document.head.appendChild(ml);
+  }catch(e){}
+})();
+</script>
+</body>
+</html>
