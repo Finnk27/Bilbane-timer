@@ -46,7 +46,7 @@
 </style>
 </head>
 <body>
-<h1>🏁 Bilbane-timer <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.10LS</span></h1>
+<h1>🏁 Bilbane-timer <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.20</span> <span onclick="openHelp()" title="Bruksanvisning" style="cursor:pointer; font-size:1rem;">❓</span></h1>
 <div class="tabs">
   <button id="tabSetup" class="active" onclick="showTab('setup')">Oppsett</button>
   <button id="tabRace" onclick="showTab('race')">Løp</button>
@@ -191,6 +191,27 @@
   </div>
 </div>
 
+<style>
+  /* mer luft mellom avsnittene i hjelpevisningen på skjermen */
+  #helpContent h3 { margin-top: 2.2em; margin-bottom: .7em; line-height: 1.35; }
+  #helpContent p, #helpContent ul, #helpContent ol { margin: 1.15em 0; }
+  #helpContent li { margin: .5em 0; }
+  #helpContent table { margin: 1.4em 0; }
+  #helpContent td { padding: 10px 12px; line-height: 1.5; }
+</style>
+<div id="helpView" style="display:none; position:fixed; inset:0; z-index:95; background:#0f1218; overflow-y:auto; padding:20px;">
+  <div style="max-width:720px; margin:0 auto;">
+    <div class="row" style="justify-content:space-between; align-items:center; position:sticky; top:0; background:#0f1218; padding:8px 0; border-bottom:1px solid #263043; margin-bottom:12px;">
+      <h2 style="margin:0;">Bruksanvisning <span id="helpVersion" class="pill"></span></h2>
+      <div class="row" style="margin:0;">
+        <button onclick="downloadManual()">⬇ Last ned</button>
+        <button onclick="closeHelp()">✕ Lukk</button>
+      </div>
+    </div>
+    <div id="helpContent" style="line-height:1.6;"></div>
+  </div>
+</div>
+
 <div id="splash" style="position:fixed; inset:0; z-index:100; background:#0f1218; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px;">
   <div style="font-size:5rem; line-height:1;">🏁</div>
   <div style="font-size:2.2rem; font-weight:800; margin-top:16px;">Bilbane-timer</div>
@@ -199,6 +220,7 @@
   </div>
   <button class="primary" style="font-size:1.2rem; padding:16px 40px; margin-top:28px;" onclick="closeSplash()">Start appen</button>
   <div id="splashVersion" style="color:#5b6b84; font-size:.8rem; margin-top:24px;"></div>
+  <div style="margin-top:10px;"><span onclick="splashHelp()" title="Bruksanvisning" style="cursor:pointer; font-size:1.3rem;">❓</span></div>
 </div>
 
 <div id="viewSpectator" style="display:none;">
@@ -563,7 +585,124 @@ function toggleSim(){
 // ---------- Løp ----------
 function gotoRace(){ showTab("race"); }
 
-const APP_VERSION = "v1.10LS";
+const APP_VERSION = "v1.20";
+
+// ---------- Bruksanvisning (vises i appen og kan lastes ned som egen HTML-fil) ----------
+const HELP_HTML = `
+<h3>1. Kom i gang på iPhone</h3>
+<ol>
+  <li>Åpne appens adresse i Safari (f.eks. finnk27.github.io/Bilbane-timer/) og gi kameratillatelse.</li>
+  <li>Trykk Del → «Legg til på hjem-skjermen» for fullskjerm-app med eget ikon.</li>
+  <li>Ved oppstart: trykk «Start appen» på åpningsskjermen. Første berøring aktiverer lyden. Sjekk at versjonstallet er nyeste.</li>
+</ol>
+<p><b>Viktig:</b> appen må åpnes via en adresse for at kamera og permanent lagring skal virke. Andre nettlesere på iPhone virker også, men Safari er mest robust. Android: virker like godt i Chrome.</p>
+
+<h3>2. Første gangs oppsett: kamera og soner</h3>
+<ol>
+  <li>Fanen <b>Oppsett</b> → «Slå på kamera». Legg telefonen i stativ med utsyn over mållinjen.</li>
+  <li>Velg bil i «Tegn sone»-raden og dra med fingeren der bilen krysser mållinjen. Gjenta for hver bil.</li>
+  <li>Juster «Følsomhet» (lavere = mer følsom) og «Minimumstid mellom runder» (standard 2 sek).</li>
+</ol>
+<p>Hele oppsettet (soner, følsomhet, minstetid, lysvalg, spor og navn) lagres varig og gjenopprettes automatisk ved neste oppstart.</p>
+
+<h3>3. Flytt soner etterpå</h3>
+<ol>
+  <li>Velg «✥ Flytt» ved «Tegn sone»-raden.</li>
+  <li>Trykk på en sone (uansett bil) og dra den til riktig sted. Størrelsen beholdes.</li>
+  <li>«✏️ Tegn ny» tegner en sone fra bunnen av igjen.</li>
+</ol>
+
+<h3>4. Før løpet</h3>
+<ul>
+  <li><b>Antall spor:</b> 1–4. <b>Bilnavn:</b> valgfrie.</li>
+  <li><b>Løpsmodus:</b> tidsbasert (f.eks. 5 min) eller rundebasert (f.eks. 20 runder). Rundebasert løp avsluttes når første bil er i mål; resten rangeres etter fullførte runder.</li>
+  <li><b>Nedtelling:</b> antall sekunder før start.</li>
+  <li><b>Bane:</b> forrige banenavn står som default; appen spør ved start om det skal endres.</li>
+</ul>
+
+<h3>5. Under løpet</h3>
+<ol>
+  <li>Fanen <b>Løp</b> → «Start». Nedtelling med pip, deretter startsignal.</li>
+  <li>Passeringer registreres automatisk i sonene. Bilens kort blinker i bilens farge, og hver bil har egen piptone (lavere tone for spor 1, høyere utover).</li>
+</ol>
+<p>Per bil vises: runder, totaltid, siste rundetid, beste rundetid (⭐ eget, 🏆 best av alle) og rundeliste. Knapper: <b>Start</b>, <b>Mål nå</b> (avslutter umiddelbart) og <b>Avbryt</b> (uten lagring).</p>
+
+<h3>6. Etter løpet</h3>
+<p>Vinneren markeres med 🏆 og blå bakgrunn. Beste rundetid vises med rundenummer, f.eks. 12,34 (R5). Rundebaserte løp: bare vinnerbilen oppføres med løpstid. Resultatet lagres automatisk med fortløpende løps-ID og banenavn.</p>
+
+<h3>7. Historikk og CSV</h3>
+<p>Fanen <b>Historikk</b> viser alle løp nyeste først, med vinnertid ved rundebaserte løp. «Eksporter samlet CSV» gir én fil med alle løpene (kolonner: løps-ID, dato, bane, modus, bil, runder, totaltid, beste runde m.m.) klar for Excel/Numbers.</p>
+
+<h3>8. Live-skjerm på iPad</h3>
+<ol>
+  <li>Fanen Løp → «Start deling» → noter koden (f.eks. K7QP).</li>
+  <li>På iPad: åpne samme adresse, tast koden i «Se live som skjerm» → «Koble til». Skjermen viser tid, rundetelling og beste runde for alle, live.</li>
+  <li>Enklest: legg til hjem-skjermen med ?se=KODE bak adressen, da starter skjermen direkte.</li>
+</ol>
+
+<h3>9. Simulatoren</h3>
+<p>«Simulator» tester appen uten kamera: tap på bilknapp eller tastene <b>1–4</b> registrerer runder. Klokken viser gående tid, og beste bilen hittil vises ved siden av med navn, beste rundetid og runder. Slå av simulatoren før ekte kjøring.</p>
+
+<h3>10. Telefonens lys</h3>
+<p>Knappen «💡 Lys på» (vises når kameraet er på) tenner telefonens lommelykt for jevn belysning og færre feilregistreringer. Valget lagres: lyset tenner automatisk neste gang hvis det var på. Styrken kan ikke justeres, kun av/på. Plasser telefonen litt vinklet fra siden.</p>
+
+<h3>11. Justering ved feilregistrering</h3>
+<table>
+  <tr><td>Runder uten passering</td><td>Øk følsomhetsverdien, eller flytt/mink sonen</td></tr>
+  <tr><td>Ingen registrering</td><td>Senk følsomhetsverdien, eller utvid sonen</td></tr>
+  <tr><td>Dobbeltregistrering</td><td>Øk minimumstiden mellom runder</td></tr>
+  <tr><td>Nabospor trigges</td><td>Flytt sonen («✥ Flytt») og sjekk belysning</td></tr>
+  <tr><td>Ujevn belysning</td><td>Telefonens lys eller ekstern lampe mot mållinjen</td></tr>
+</table>
+
+<h3>12. Feilsøking</h3>
+<ul>
+  <li><b>Kamera starter ikke:</b> appen må åpnes fra adresse; sjekk Innstillinger → Safari → Kamera.</li>
+  <li><b>Resultater/oppsatt forsvant:</b> fra adresse lagres alt permanent på telefonen; i forhåndsvisning lagres ingenting.</li>
+  <li><b>Gammel versjon etter oppdatering:</b> åpne adressen med ?v=N (nytt tall) og oppdater, eller legg ikonet til på nytt.</li>
+  <li><b>Ingen lyd:</b> lyden aktiveres ved «Start appen»; sjekk at stillemodus er av.</li>
+  <li><b>CSV i Excel:</b> velg semikolon som skilletegn, eller bruk Numbers.</li>
+</ul>
+`;
+
+function openHelp(){
+  document.getElementById("helpContent").innerHTML = HELP_HTML;
+  document.getElementById("helpVersion").textContent = APP_VERSION;
+  document.getElementById("helpView").style.display = "block";
+}
+function closeHelp(){
+  document.getElementById("helpView").style.display = "none";
+}
+function downloadManual(){
+  const doc = `<!DOCTYPE html><html lang="no"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bilbane-timer bruksanvisning ${APP_VERSION}</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif; margin:0 auto; max-width:720px; padding:24px; color:#1a2233; line-height:1.6;}
+h1{border-bottom:3px solid #2563eb; padding-bottom:8px;}
+h3{margin-top:1.6em; color:#2563eb;}
+table{border-collapse:collapse; width:100%;}
+td{border:1px solid #cbd5e1; padding:6px 10px;}
+.meta{color:#64748b; font-size:.9rem;}
+@media print{ button{display:none;} }
+</style></head><body>
+<h1>🏁 Bilbane-timer</h1>
+<p class="meta">Bruksanvisning · versjon ${APP_VERSION} · ${new Date().toLocaleDateString("nb-NO")}</p>
+${HELP_HTML}
+<p class="meta">Utskrift: bruk Del → Skriv ut for å lagre som PDF.</p>
+</body></html>`;
+  const blob = new Blob([doc], { type: "text/html" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "Bilbane-timer-bruksanvisning-" + APP_VERSION + ".html";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function splashHelp(){
+  closeSplash();
+  openHelp();
+}
 function closeSplash(){
   const el = document.getElementById("splash");
   if(el) el.style.display = "none";
@@ -1077,6 +1216,8 @@ updateModeUI();
 renderLanes();
 // gjenvinn oppsett fra forrige gang (soner, følsomhet, navn m.m.)
 loadSetup();
+// direkte til bruksanvisningen via ?hjelp=1 i adressen
+try{ if(new URLSearchParams(location.search).get("hjelp")){ openHelp(); } }catch(e){}
 setZoneMode("draw");
 showSplash();
 // forrige banenavn som default
