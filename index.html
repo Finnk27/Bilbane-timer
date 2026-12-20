@@ -46,7 +46,7 @@
 </style>
 </head>
 <body>
-<h1>🏁 Bilbane-timer <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.10</span></h1>
+<h1>🏁 Bilbane-timer <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.10L</span></h1>
 <div class="tabs">
   <button id="tabSetup" class="active" onclick="showTab('setup')">Oppsett</button>
   <button id="tabRace" onclick="showTab('race')">Løp</button>
@@ -96,6 +96,7 @@
   <div class="card">
     <h2 style="margin-top:0;">Kamera og soner</h2>
     <button class="primary" onclick="startCamera()">Slå på kamera</button>
+    <button id="btnTorch" onclick="toggleTorch()" style="display:none;">💡 Lys på</button>
     <button onclick="toggleSim()" id="simBtn">Simulator: AV</button>
     <span id="camStatus" class="pill"></span>
     <p class="info" style="margin-top:8px;">
@@ -287,8 +288,26 @@ async function startCamera(){
   try{
     const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ideal:"environment"} }, audio:false });
     video.srcObject = stream;
+    state.stream = stream;
     await video.play();
     state.camRunning = true;
+    // sjekk om telefonens lommelykt (lys) kan styres
+    try{
+      const track = stream.getVideoTracks()[0];
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      state.torchCapable = !!caps.torch;
+      const btn = document.getElementById("btnTorch");
+      btn.style.display = state.torchCapable ? "" : "none";
+      if(!state.torchCapable) btn.textContent = "💡 Lys utilgjengelig";
+      // gjenopprett valget om lyset skal brukes (lagret i oppsettet)
+      if(state.torchCapable && state.torchOn === true){
+        track.applyConstraints({ advanced:[{ torch: true }] })
+          .then(()=>{ btn.textContent = "💡 Lys av"; })
+          .catch(()=>{ state.torchOn = false; });
+      } else {
+        btn.textContent = state.torchCapable ? "💡 Lys på" : "💡 Lys utilgjengelig";
+      }
+    }catch(e){}
     document.getElementById("videoWrap").style.display = "block";
     document.getElementById("zoneCard").style.display = "block";
     document.getElementById("camStatus").textContent = "Kamera PÅ";
@@ -298,6 +317,15 @@ async function startCamera(){
     msg("Kunne ikke åpne kamera her: " + e.message + ". I forhåndsvisning er kamera ofte blokkert. Bruk simulatoren, eller åpne appen via en nettadresse i Safari (se instruksjoner).", "err");
   }
 }
+function toggleTorch(){
+  const track = state.stream && state.stream.getVideoTracks()[0];
+  if(!track){ msg("Kameraet er ikke på.", "err"); return; }
+  state.torchOn = !state.torchOn;
+  track.applyConstraints({ advanced:[{ torch: state.torchOn }] })
+    .then(()=>{ document.getElementById("btnTorch").textContent = state.torchOn ? "💡 Lys av" : "💡 Lys på"; saveSetup(); })
+    .catch(()=>{ state.torchOn = false; msg("Denne telefonen/iOS-versjonen tillater ikke å styre lyset. Prøv en ekstern lampe i stedet.", "err"); });
+}
+
 function fitZoneCanvas(){
   const r = video.getBoundingClientRect();
   zoneCanvas.width = Math.round(r.width); zoneCanvas.height = Math.round(r.height);
@@ -351,6 +379,7 @@ function saveSetup(){
     laneCount: state.laneCount,
     activeLane: state.activeLane,
     sens: state.sens,
+    torch: state.torchOn === true,
     minLap: +document.getElementById("minLap").value || 2,
     zones: state.zones,
     names: (()=>{ const a=[]; for(let i=0;i<state.laneCount;i++) a.push(document.getElementById("carName"+i) ? document.getElementById("carName"+i).value : ("Bil "+(i+1))); return a; })(),
@@ -368,6 +397,7 @@ function loadSetup(){
     for(let i=0;i<lc;i++) state.zones[i] = d.zones[i] || null;
     if(typeof d.sens === "number"){ state.sens = d.sens;
       const s = document.getElementById("sens"); s.value = d.sens; document.getElementById("sensVal").textContent = d.sens; }
+    if(typeof d.torch === "boolean") state.torchOn = d.torch;
     if(typeof d.minLap === "number") document.getElementById("minLap").value = d.minLap;
     if(Array.isArray(d.names)) d.names.forEach((n,i)=>{ const el = document.getElementById("carName"+i); if(el && n) el.value = n; });
     renderLanePick(); drawZones();
@@ -499,7 +529,7 @@ function toggleSim(){
 // ---------- Løp ----------
 function gotoRace(){ showTab("race"); }
 
-const APP_VERSION = "v1.10";
+const APP_VERSION = "v1.10L";
 function closeSplash(){
   const el = document.getElementById("splash");
   if(el) el.style.display = "none";
@@ -811,8 +841,9 @@ function renderHistory(){
     const winner = cars[0];
     const list = cars.map(c=>{
       const isWinner = c===winner;
+      const winnerTime = isWinner && r.mode==="laps" ? ` på ${fmtTime(c.totalMs)}` : "";
       return isWinner
-        ? `<span style="background:rgba(37,99,235,.35); font-weight:700; border-radius:6px; padding:2px 8px;">🏆 ${c.name}: ${c.laps.length} runder</span>`
+        ? `<span style="background:rgba(37,99,235,.35); font-weight:700; border-radius:6px; padding:2px 8px;">🏆 ${c.name}: ${c.laps.length} runder${winnerTime}</span>`
         : `<span>${c.name}: ${c.laps.length} runder</span>`;
     }).join(" · ");
     return `<div class="card" style="margin:8px 0;">
