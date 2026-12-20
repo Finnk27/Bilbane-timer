@@ -46,7 +46,7 @@
 </style>
 </head>
 <body>
-<h1>🏁 Bilbane-timer <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.10L</span></h1>
+<h1>🏁 Bilbane-timer <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.10LS</span></h1>
 <div class="tabs">
   <button id="tabSetup" class="active" onclick="showTab('setup')">Oppsett</button>
   <button id="tabRace" onclick="showTab('race')">Løp</button>
@@ -119,6 +119,11 @@
   <div class="card" id="zoneCard" style="display:none;">
     <h2 style="margin-top:0;">Tegn sone</h2>
     <div class="row" id="lanePick"></div>
+    <div class="row">
+      <label style="margin:0;">Sonejustering:</label>
+      <button id="modeDraw" onclick="setZoneMode('draw')">✏️ Tegn ny</button>
+      <button id="modeMove" onclick="setZoneMode('move')">✥ Flytt</button>
+    </div>
     <label>Følsomhet (lavere verdi = mer følsom): <span id="sensVal">30</span></label>
     <input type="range" id="sens" min="5" max="80" value="30" style="width:100%" oninput="state.sens=+this.value; document.getElementById('sensVal').textContent=this.value; saveSetup()" />
     <label>Minimumstid mellom runder (sek)</label>
@@ -349,15 +354,44 @@ function drawZones(){
 }
 
 let drawing = null;
+let moving = null; // {lane, offx, offy} når en eksisterende sone flyttes
+function setZoneMode(m){
+  state.zoneMode = m;
+  document.getElementById("modeDraw").style.background = m==="draw" ? "#2563eb" : "";
+  document.getElementById("modeMove").style.background = m==="move" ? "#2563eb" : "";
+}
 function pointerPos(e){
   const r = zoneCanvas.getBoundingClientRect();
   const p = e.touches ? e.touches[0] : e;
   return { x:(p.clientX-r.left)/r.width, y:(p.clientY-r.top)/r.height };
 }
-function onDown(e){ e.preventDefault(); drawing = pointerPos(e); }
-function onMove(e){
-  if(!drawing) return; e.preventDefault();
+function onDown(e){ e.preventDefault();
   const p = pointerPos(e);
+  if(state.zoneMode === "move"){
+    // finn den sonen fingeren trykker på (hvilken som helst bil)
+    moving = null;
+    for(let i=0;i<state.zones.length;i++){
+      const z = state.zones[i];
+      if(z && p.x>=z.x && p.x<=z.x+z.w && p.y>=z.y && p.y<=z.y+z.h){
+        moving = { lane:i, offx:p.x-z.x, offy:p.y-z.y };
+        break;
+      }
+    }
+    return;
+  }
+  drawing = p;
+}
+function onMove(e){
+  const p = pointerPos(e);
+  if(moving){
+    e.preventDefault();
+    const z = state.zones[moving.lane];
+    z.x = Math.max(0, Math.min(1-z.w, p.x - moving.offx));
+    z.y = Math.max(0, Math.min(1-z.h, p.y - moving.offy));
+    drawZones();
+    return;
+  }
+  if(!drawing) return; e.preventDefault();
   state.zones[state.activeLane] = {
     x: Math.min(drawing.x,p.x), y: Math.min(drawing.y,p.y),
     w: Math.abs(p.x-drawing.x), h: Math.abs(p.y-drawing.y)
@@ -368,7 +402,7 @@ function onUp(){
   if(drawing && state.zones[state.activeLane] && state.zones[state.activeLane].w < 0.01) {
     state.zones[state.activeLane] = null; drawZones();
   }
-  drawing = null;
+  drawing = null; moving = null;
   saveSetup();
 }
 
@@ -529,7 +563,7 @@ function toggleSim(){
 // ---------- Løp ----------
 function gotoRace(){ showTab("race"); }
 
-const APP_VERSION = "v1.10L";
+const APP_VERSION = "v1.10LS";
 function closeSplash(){
   const el = document.getElementById("splash");
   if(el) el.style.display = "none";
@@ -1043,6 +1077,7 @@ updateModeUI();
 renderLanes();
 // gjenvinn oppsett fra forrige gang (soner, følsomhet, navn m.m.)
 loadSetup();
+setZoneMode("draw");
 showSplash();
 // forrige banenavn som default
 (function initBane(){
