@@ -221,6 +221,7 @@
   </div>
   <button class="primary" style="font-size:1.2rem; padding:16px 40px; margin-top:28px;" onclick="closeSplash()">Start appen</button>
   <div id="splashVersion" style="color:#5b6b84; font-size:.8rem; margin-top:24px;"></div>
+  <div id="updBanner" onclick="applyUpdate()" style="display:none; cursor:pointer; margin-top:14px; background:#2563eb; color:#fff; font-weight:700; border-radius:10px; padding:12px 18px;"></div>
   <div style="margin-top:10px;"><span onclick="splashHelp()" title="Bruksanvisning" style="cursor:pointer; font-size:1.3rem;">❓</span></div>
   <div style="margin-top:14px;"><a href="#" onclick="showWhatsNew(); return false;" style="color:#9fb3d1; text-decoration:underline;">Nytt i denne versjonen</a></div>
 </div>
@@ -608,6 +609,9 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.22", date:"21.12.2026", items:[
+    "Automatisk oppdateringssjekk ved oppstart: appen melder fra på åpningsskjermen når en ny versjon ligger ute, ett trykk oppdaterer"
+  ]},
   { v:"v1.21", date:"21.12.2026", items:[
     "Ny knapp «⏹ Slå av kamera»: kameraet kan nå slås av igjen etter bruk",
     "Kameraet (og lommelykten) kobles automatisk fra når appen avsluttes"
@@ -769,10 +773,35 @@ function closeSplash(){
     if(audioCtx.state === "suspended") audioCtx.resume();
   }catch(e){}
 }
+// Automatisk oppdateringssjekk: henter fersk kopi fra serveren og sammenligner versjon
+function checkForUpdate(){
+  try{
+    if(location.protocol.indexOf("http") !== 0) return; // virker bare fra adresse
+    fetch(location.pathname + "?v=" + Date.now(), { cache:"no-store" })
+      .then(r => r.ok ? r.text() : null)
+      .then(t => {
+        if(!t) return;
+        const m = t.match(/\{\s*v:"(v[^"]+)"/); // første versjon i endringsloggen = siste
+        if(m && m[1] !== APP_VERSION){
+          const b = document.getElementById("updBanner");
+          b.textContent = "🔄 Ny versjon " + m[1] + " tilgjengelig – trykk for å oppdatere";
+          b.style.display = "";
+        }
+      })
+      .catch(()=>{}); // offline eller blokkert: stille, ingen melding
+  }catch(e){}
+}
+function applyUpdate(){
+  // last inn fersk versjon og start den (omgår hurtiglageret)
+  const sep = location.search ? "&" : "?";
+  location.replace(location.pathname + location.search + sep + "v=" + Date.now() + location.hash);
+}
+
 function showSplash(){
   const el = document.getElementById("splash");
   if(!el) return;
   document.getElementById("splashVersion").textContent = APP_VERSION;
+  checkForUpdate();
   // skjermmodus via ?se=KODE hopper over åpningsskjermen
   try{
     if(new URLSearchParams(location.search).get("se")){ el.style.display = "none"; return; }
