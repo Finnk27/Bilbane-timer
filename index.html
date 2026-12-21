@@ -147,7 +147,9 @@
         <button class="primary" id="btnStart" onclick="startRace()">Start</button>
         <button onclick="finishRace()" id="btnFinish">Mål nå</button>
         <button class="danger" onclick="abortRace()">Avbryt</button>
+        <button id="btnSortLead" onclick="toggleSortLead()">⇅ Leder øverst: på</button>
       </div>
+      <div id="simBar" style="display:none;"></div>
     </div>
   </div>
   <div id="countdownOverlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.85); align-items:center; justify-content:center; z-index:50; flex-direction:column;">
@@ -259,6 +261,7 @@ const state = {
   sens: 30,
   zones: [],                        // {x,y,w,h} normalisert 0..1, per spor
   camRunning: false,
+  sortLead: true, // ledende bil vises øverst i Løp-fanen (kan slås av)
   sim: false,
   race: null,
   result: null,
@@ -512,6 +515,7 @@ function saveSetup(){
     activeLane: state.activeLane,
     sens: state.sens,
     torch: state.torchOn === true,
+    sortLead: state.sortLead === true,
     minLap: +document.getElementById("minLap").value || 2,
     zones: state.zones,
     names: (()=>{ const a=[]; for(let i=0;i<state.laneCount;i++) a.push(document.getElementById("carName"+i) ? document.getElementById("carName"+i).value : ("Bil "+(i+1))); return a; })(),
@@ -530,6 +534,8 @@ function loadSetup(){
     if(typeof d.sens === "number"){ state.sens = d.sens;
       const s = document.getElementById("sens"); s.value = d.sens; document.getElementById("sensVal").textContent = d.sens; }
     if(typeof d.torch === "boolean") state.torchOn = d.torch;
+    if(typeof d.sortLead === "boolean"){ state.sortLead = d.sortLead;
+      const sb = document.getElementById("btnSortLead"); if(sb) sb.textContent = state.sortLead ? "⇅ Leder øverst: på" : "⇅ Leder øverst: av"; }
     if(typeof d.minLap === "number") document.getElementById("minLap").value = d.minLap;
     if(Array.isArray(d.names)) d.names.forEach((n,i)=>{ const el = document.getElementById("carName"+i); if(el && n) el.value = n; });
     renderLanePick(); drawZones();
@@ -664,6 +670,13 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.29", date:"21.12.2026", items:[
+    "Resultatlisten sorteres etter plassering med plassnummer (1., 2., 3.), samme sortering i CSV-eksporten (ny Plass-kolonne)"
+  ]},
+  { v:"v1.28", date:"21.12.2026", items:[
+    "Simulatortastene ligger nå rett under Start-knappene, med «Simuler passering» over tastene",
+    "Ledende bil vises øverst i Løp-fanen og på live-skjermen; kan slås av med knappen «⇅ Leder øverst» (valget lagres)"
+  ]},
   { v:"v1.27", date:"21.12.2026", items:[
     "Simulator: passeringknappene ligger nå øverst på bil 1-kortet i Løp-fanen, fargekodet per bil"
   ]},
@@ -1045,6 +1058,13 @@ function lapTimes(laps){
   return laps.map((l,i)=> l - (i>0 ? laps[i-1] : 0));
 }
 
+function toggleSortLead(){
+  state.sortLead = !state.sortLead;
+  const b = document.getElementById("btnSortLead");
+  if(b) b.textContent = state.sortLead ? "⇅ Leder øverst: på" : "⇅ Leder øverst: av";
+  renderLanes();
+  saveSetup();
+}
 function renderLanes(){
   const r = state.race;
   const el = document.getElementById("lanesLive");
@@ -1063,7 +1083,27 @@ function renderLanes(){
       }
     });
   }
-  el.innerHTML = r.cars.map((c,i)=>{
+  // rekkefølge: ledende bil øverst (kan slås av), fast rekkefølge ellers
+  let order = r.cars.map((c,i)=>i);
+  if(state.sortLead && r.phase!=="idle"){
+    order.sort((a,b)=> r.cars[b].laps.length - r.cars[a].laps.length);
+  }
+  // simuleringsknapper: rett under Start-knappene, tekst over tastene
+  const simBar = document.getElementById("simBar");
+  if(simBar){
+    if(state.sim){
+      simBar.style.display = "";
+      simBar.innerHTML = `<div style="color:#9fb3d1;font-size:.8rem;margin-top:8px;">Simuler passering:</div>
+        <div class="row" style="flex-wrap:wrap;">
+        ${r.cars.map((_,j)=>`<button onclick="registerLap(${j})" style="border:2px solid ${LANE_COLORS[j]}; color:${LANE_COLORS[j]}; font-weight:700; border-radius:20px; padding:6px 16px;">● ${j+1}</button>`).join("")}
+        </div>`;
+    } else {
+      simBar.style.display = "none";
+      simBar.innerHTML = "";
+    }
+  }
+  el.innerHTML = order.map(i=>{
+    const c = r.cars[i];
     const isWinner = i===winnerIdx;
     const d = durations[i];
     const last = d.length ? d[d.length-1] : null;
@@ -1075,12 +1115,7 @@ function renderLanes(){
     }).reverse().join("");
     const flash = !isWinner && (now() - c.lastFlash) < 1200;
     const flashStyle = flash ? `box-shadow: 0 0 0 3px ${LANE_COLORS[i]}; background:${LANE_COLORS[i]}22;` : "";
-    const simBtns = (state.sim && i===0) ? `<div class="row" style="margin-top:8px; flex-wrap:wrap;">
-        <span style="color:#9fb3d1;font-size:.8rem;">Simuler passering:</span>
-        ${r.cars.map((_,j)=>`<button onclick="registerLap(${j})" style="border:2px solid ${LANE_COLORS[j]}; color:${LANE_COLORS[j]}; font-weight:700; border-radius:20px; padding:4px 12px;">● ${j+1}</button>`).join("")}
-      </div>` : "";
     return `<div class="card lane" style="border-left-color:${LANE_COLORS[i]};${isWinner?'background:#1d2f52; border-color:#2563eb;':''}${flashStyle}">
-      ${simBtns}
       <div class="row" style="justify-content:space-between;">
         <div><b>${r.names[i]}</b>${isWinner?'<span class="pill" style="background:#2563eb; font-weight:700;">🏆 VINNER</span>':(c.finished?'<span class="pill">MÅL</span>':'')}</div>
         <div style="text-align:right;font-variant-numeric:tabular-nums;">
@@ -1136,11 +1171,11 @@ function renderResultSummary(){
   el.innerHTML = `<h2 style="margin-top:0;">Sluttresultat · Løp #${res.id || "-"}</h2>
     <p><b>🏆 Vinner: ${winner.name}</b> med ${winner.laps.length} runder på ${fmtTime(winner.totalMs)}</p>
     <p class="info">Løp #${res.id || "-"} · Dato: ${new Date(res.date).toLocaleString("nb-NO")}${res.bane ? " · Bane: " + res.bane : ""}</p>
-    <table><tr><th>Bil</th><th>Runder</th><th>Beste rundetid</th><th>Totaltid</th></tr>${
-    res.cars.map((c)=>{ const d=lapTimes(c.laps); const b=d.length?Math.min(...d):null; const bi=b!==null?d.indexOf(b):null;
+    <table><tr><th>Plass</th><th>Bil</th><th>Runder</th><th>Beste rundetid</th><th>Totaltid</th></tr>${
+    [...res.cars].sort((a,b)=>(b.laps.length-a.laps.length) || (a.totalMs-b.totalMs)).map((c,pi)=>{ const d=lapTimes(c.laps); const b=d.length?Math.min(...d):null; const bi=b!==null?d.indexOf(b):null;
       const isWinner = c===winner;
       const totalCell = res.mode==="laps" ? (isWinner ? fmtTime(c.totalMs) : "") : fmtTime(c.totalMs);
-      return `<tr${isWinner?' style="background:rgba(37,99,235,.25); font-weight:700;"':''}><td>${c.name}${isWinner?" 🏆":""}</td><td>${c.laps.length}</td><td class="${b!==null&&b===gb?'best':''}">${b!==null?fmtLap(b):"-"}${b!==null?` (R${bi+1})`:""}${b!==null&&b===gb?" 🏆":""}</td><td>${totalCell}</td></tr>`;
+      return `<tr${isWinner?' style="background:rgba(37,99,235,.25); font-weight:700;"':''}><td>${pi+1}.</td><td>${c.name}${isWinner?" 🏆":""}</td><td>${c.laps.length}</td><td class="${b!==null&&b===gb?'best':''}">${b!==null?fmtLap(b):"-"}${b!==null?` (R${bi+1})`:""}${b!==null&&b===gb?" 🏆":""}</td><td>${totalCell}</td></tr>`;
     }).join("")}</table>`;
 }
 
@@ -1209,12 +1244,14 @@ function clearHistory(){
 function exportCSV(){
   const hist = loadHistory();
   if(!hist.length){ msg("Ingen løp å eksportere.", "err"); return; }
-  const rows = [["Løps-ID","Dato","Bane","Løpsmodus","Mengde","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Beste runde nr","Rundetider (sek), * = beste runde"]];
+  const rows = [["Løps-ID","Dato","Bane","Løpsmodus","Mengde","Plass","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Beste runde nr","Rundetider (sek), * = beste runde"]];
   hist.forEach(r=>{
     const bane = r.bane || "";
     // vinner i rundebaserte løp: flest runder, kortest totaltid
-    const winner = [...r.cars].sort((a,b)=>(b.laps.length-a.laps.length) || (a.totalMs-b.totalMs))[0];
-    r.cars.forEach(c=>{
+    // radene sorteres etter plassering: flest runder, deretter kortest totaltid
+    const ranked = [...r.cars].sort((a,b)=>(b.laps.length-a.laps.length) || (a.totalMs-b.totalMs));
+    const winner = ranked[0];
+    ranked.forEach((c,pi)=>{
       const d = lapTimes(c.laps);
       const bestIdx = d.length ? d.indexOf(Math.min(...d)) : -1;
       const isWinner = c===winner;
@@ -1226,6 +1263,7 @@ function exportCSV(){
         bane,
         r.mode==="time"?"Tid":"Runder",
         r.mode==="time"? r.amount+" min" : r.amount+" runder",
+        (pi+1) + ". plass",
         c.name,
         c.laps.length,
         totalCell,
@@ -1319,6 +1357,7 @@ function broadcastPayload(){
     mode:r.mode, amount:r.amount,
     elapsedMs: r.phase==="running" ? now()-r.startAt : (r.phase==="finished" ? r.endAt - r.startAt : 0),
     names: r.names,
+    sortLead: state.sortLead === true,
     cars: r.cars.map(c=>({ count:c.laps.length, durations:lapTimes(c.laps), finished:c.finished })),
     winnerIdx
   };
@@ -1415,7 +1454,11 @@ function renderSpectator(d){
     d.phase==="running" ? (d.mode==="time" ? `Tidsbasert: ${d.amount} min` : `Rundebasert: ${d.amount} runder`)
     : d.phase==="finished" ? "Løpet er ferdig 🏁" : "Venter på løpsstart...";
   const gb = Math.min(...d.cars.map(c=>c.durations.length?Math.min(...c.durations):Infinity));
-  document.getElementById("specLanes").innerHTML = d.cars.map((c,i)=>{
+  // ledende bil øverst også på skjermen (føler tidtakingens valg)
+  let specOrder = d.cars.map((c,i)=>i);
+  if(d.sortLead) specOrder.sort((a,b)=> d.cars[b].count - d.cars[a].count);
+  document.getElementById("specLanes").innerHTML = specOrder.map(i=>{
+    const c = d.cars[i];
     const best = c.durations.length ? Math.min(...c.durations) : null;
     const isWinner = i===d.winnerIdx;
     const specFlash = specFlashes[i] && (Date.now() - specFlashes[i]) < 1200;
