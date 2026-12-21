@@ -46,7 +46,7 @@
 </style>
 </head>
 <body>
-<h1>🏁 Bilbane-timer <span style="font-size:.75rem; color:#9fb3d1; font-weight:400;">v1.20</span> <span onclick="openHelp()" title="Bruksanvisning" style="cursor:pointer; font-size:1rem;">❓</span></h1>
+<h1>🏁 Bilbane-timer <span id="titleVersion" style="font-size:.75rem; color:#9fb3d1; font-weight:400;"></span> <span onclick="openHelp()" title="Bruksanvisning" style="cursor:pointer; font-size:1rem;">❓</span></h1>
 <div class="tabs">
   <button id="tabSetup" class="active" onclick="showTab('setup')">Oppsett</button>
   <button id="tabRace" onclick="showTab('race')">Løp</button>
@@ -96,6 +96,7 @@
   <div class="card">
     <h2 style="margin-top:0;">Kamera og soner</h2>
     <button class="primary" onclick="startCamera()">Slå på kamera</button>
+    <button id="btnCamOff" onclick="stopCamera()" style="display:none;">⏹ Slå av kamera</button>
     <button id="btnTorch" onclick="toggleTorch()" style="display:none;">💡 Lys på</button>
     <button onclick="toggleSim()" id="simBtn">Simulator: AV</button>
     <span id="camStatus" class="pill"></span>
@@ -221,6 +222,7 @@
   <button class="primary" style="font-size:1.2rem; padding:16px 40px; margin-top:28px;" onclick="closeSplash()">Start appen</button>
   <div id="splashVersion" style="color:#5b6b84; font-size:.8rem; margin-top:24px;"></div>
   <div style="margin-top:10px;"><span onclick="splashHelp()" title="Bruksanvisning" style="cursor:pointer; font-size:1.3rem;">❓</span></div>
+  <div style="margin-top:14px;"><a href="#" onclick="showWhatsNew(); return false;" style="color:#9fb3d1; text-decoration:underline;">Nytt i denne versjonen</a></div>
 </div>
 
 <div id="viewSpectator" style="display:none;">
@@ -337,6 +339,7 @@ async function startCamera(){
     }catch(e){}
     document.getElementById("videoWrap").style.display = "block";
     document.getElementById("zoneCard").style.display = "block";
+    document.getElementById("btnCamOff").style.display = "";
     document.getElementById("camStatus").textContent = "Kamera PÅ";
     fitZoneCanvas();
     startDetectionLoop();
@@ -344,6 +347,23 @@ async function startCamera(){
     msg("Kunne ikke åpne kamera her: " + e.message + ". I forhåndsvisning er kamera ofte blokkert. Bruk simulatoren, eller åpne appen via en nettadresse i Safari (se instruksjoner).", "err");
   }
 }
+function stopCamera(){
+  if(state.stream){
+    state.stream.getTracks().forEach(t=>t.stop());
+    state.stream = null;
+  }
+  video.srcObject = null;
+  state.camRunning = false;
+  state.torchOn = false;
+  document.getElementById("videoWrap").style.display = "none";
+  document.getElementById("zoneCard").style.display = "none";
+  document.getElementById("btnCamOff").style.display = "none";
+  document.getElementById("btnTorch").style.display = "none";
+  document.getElementById("camStatus").textContent = "Kamera AV";
+}
+// deaktiver kameraet når appen avsluttes eller siden lukkes
+window.addEventListener("pagehide", stopCamera);
+window.addEventListener("beforeunload", stopCamera);
 function toggleTorch(){
   const track = state.stream && state.stream.getVideoTracks()[0];
   if(!track){ msg("Kameraet er ikke på.", "err"); return; }
@@ -585,7 +605,33 @@ function toggleSim(){
 // ---------- Løp ----------
 function gotoRace(){ showTab("race"); }
 
-const APP_VERSION = "v1.20";
+// ---------- Endringslogg: versjon og endringer styres herfra ----------
+// Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
+const CHANGELOG = [
+  { v:"v1.21", date:"21.12.2026", items:[
+    "Ny knapp «⏹ Slå av kamera»: kameraet kan nå slås av igjen etter bruk",
+    "Kameraet (og lommelykten) kobles automatisk fra når appen avsluttes"
+  ]},
+  { v:"v1.20", date:"20.12.2026", items:[
+    "Bruksanvisning inne i appen: ❓ ved versjonsnummeret, med nedlasting og ?hjelp=1-adresse",
+    "Bakgrunnsbilde med rødtone på åpningsskjermen, tittel i gult",
+    "Hjelpesymbol på åpningsskjermen"
+  ]},
+  { v:"v1.10LS", date:"20.12.2026", items:[
+    "Sonene kan flyttes etter tegning («✥ Flytt»), uten å tegnes på nytt"
+  ]},
+  { v:"v1.10L", date:"20.12.2026", items:[
+    "Telefonens lommelykt kan tennes fra appen for jevnere belysning, valget lagres"
+  ]},
+  { v:"v1.10", date:"19.12.2026", items:[
+    "Åpningsskjerm ved oppstart",
+    "Simulator: taster 1–4 registrerer runder",
+    "Passeringmarkering i bilens farge og egen piptone per spor",
+    "Sonene, følsomhet, minstetid og navn lagres varig",
+    "Vinnertid vises i historikken ved rundebaserte løp"
+  ]}
+];
+const APP_VERSION = CHANGELOG[0].v;
 
 // ---------- Bruksanvisning (vises i appen og kan lastes ned som egen HTML-fil) ----------
 const HELP_HTML = `
@@ -665,6 +711,16 @@ const HELP_HTML = `
 </ul>
 `;
 
+function showWhatsNew(){
+  const html = CHANGELOG.map(e =>
+    "<h3>" + e.v + " <span style='color:#5b6b84; font-size:.8rem; font-weight:400;'>(" + e.date + ")</span></h3><ul>" +
+    e.items.map(i => "<li>" + i + "</li>").join("") + "</ul>"
+  ).join("");
+  document.getElementById("helpContent").innerHTML =
+    "<p><b>Nytt i denne versjonen og tidligere endringer:</b></p>" + html;
+  document.getElementById("helpVersion").textContent = APP_VERSION;
+  document.getElementById("helpView").style.display = "block";
+}
 function openHelp(){
   document.getElementById("helpContent").innerHTML = HELP_HTML;
   document.getElementById("helpVersion").textContent = APP_VERSION;
@@ -1218,6 +1274,7 @@ renderLanes();
 loadSetup();
 // direkte til bruksanvisningen via ?hjelp=1 i adressen
 try{ if(new URLSearchParams(location.search).get("hjelp")){ openHelp(); } }catch(e){}
+document.getElementById("titleVersion").textContent = APP_VERSION; // viser alltid siste versjon fra endringsloggen
 setZoneMode("draw");
 showSplash();
 // forrige banenavn som default
