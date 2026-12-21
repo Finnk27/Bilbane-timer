@@ -99,6 +99,7 @@
     <button id="btnCamOff" onclick="stopCamera()" style="display:none;">⏹ Slå av kamera</button>
     <button id="btnTorch" onclick="toggleTorch()" style="display:none;">💡 Lys på</button>
     <button onclick="toggleSim()" id="simBtn">Simulator: AV</button>
+    <button onclick="testSounds()">🔊 Test lyd</button>
     <span id="camStatus" class="pill"></span>
     <p class="info" style="margin-top:8px;">
       Når kameraet er på: velg bil under «Tegn sone», og dra med fingeren over bilens spor der den krysser mållinjen. Gjør dette for hver bil.
@@ -319,6 +320,20 @@ function lapSound(laneIdx){
       beep(880, 0.12, 0.35, "square", 2200);
       break;
   }
+}
+// spill alle lydene etter hverandre: låser opp lyden og viser at den virker
+function testSounds(){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state === "suspended") audioCtx.resume();
+    startSignal();
+    setTimeout(()=>lapSound(0), 1300);
+    setTimeout(()=>lapSound(1), 2200);
+    setTimeout(()=>lapSound(2), 3100);
+    setTimeout(()=>lapSound(3), 4000);
+    setTimeout(()=>finishSignal(), 5000);
+    msg("Test: startlyd, deretter lydene for spor 1–4 (bjelle, boing, laser, pling), til slutt målfanfaren.", "ok");
+  }catch(e){ msg("Kunne ikke spille lyd her: " + e.message, "err"); }
 }
 function startSignal(){
   // tydelig «klar (lav) – klar (middels) – GO! (høy og lang)»
@@ -670,6 +685,12 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.32", date:"21.12.2026", items:[
+    "«Leder øverst» følger nå samme regel som resultatene: ved likt rundetall leder kortest sum av fullførte runder"
+  ]},
+  { v:"v1.31", date:"21.12.2026", items:[
+    "Ny «🔊 Test lyd»-knapp i Oppsett: spiller startlyd, alle sporenes rundelyder og målfanfaren, og låser opp lyden før løpene"
+  ]},
   { v:"v1.30", date:"21.12.2026", items:[
     "Rundebaserte løp: plassering følger ny regel: først i mål vinner, deretter flest runder, ved likt rundetall kortest sum av fullførte runder (summen vises i parentes etter rundetallet)"
   ]},
@@ -1089,7 +1110,8 @@ function renderLanes(){
   // rekkefølge: ledende bil øverst (kan slås av), fast rekkefølge ellers
   let order = r.cars.map((c,i)=>i);
   if(state.sortLead && r.phase!=="idle"){
-    order.sort((a,b)=> r.cars[b].laps.length - r.cars[a].laps.length);
+    // samme regel som sluttresultatet: flest runder, ved likt rundetall kortest sum av fullførte runder
+    order.sort((a,b)=> (r.cars[b].laps.length - r.cars[a].laps.length) || (lapSumMs(r.cars[a]) - lapSumMs(r.cars[b])));
   }
   // simuleringsknapper: rett under Start-knappene, tekst over tastene
   const simBar = document.getElementById("simBar");
@@ -1477,7 +1499,8 @@ function renderSpectator(d){
   const gb = Math.min(...d.cars.map(c=>c.durations.length?Math.min(...c.durations):Infinity));
   // ledende bil øverst også på skjermen (føler tidtakingens valg)
   let specOrder = d.cars.map((c,i)=>i);
-  if(d.sortLead) specOrder.sort((a,b)=> d.cars[b].count - d.cars[a].count);
+  if(d.sortLead) specOrder.sort((a,b)=> (d.cars[b].count - d.cars[a].count) ||
+    (d.cars[a].durations.reduce((x,y)=>x+y,0) - d.cars[b].durations.reduce((x,y)=>x+y,0)));
   document.getElementById("specLanes").innerHTML = specOrder.map(i=>{
     const c = d.cars[i];
     const best = c.durations.length ? Math.min(...c.durations) : null;
