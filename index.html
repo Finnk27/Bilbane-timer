@@ -712,6 +712,7 @@ const HELP_HTML = `
 `;
 
 function showWhatsNew(){
+  closeSplash(); // åpningsskjermen må vike plassen til endringslisten
   const html = CHANGELOG.map(e =>
     "<h3>" + e.v + " <span style='color:#5b6b84; font-size:.8rem; font-weight:400;'>(" + e.date + ")</span></h3><ul>" +
     e.items.map(i => "<li>" + i + "</li>").join("") + "</ul>"
