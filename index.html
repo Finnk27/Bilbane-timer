@@ -664,6 +664,9 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.27", date:"21.12.2026", items:[
+    "Simulator: passeringknappene ligger nå øverst på bil 1-kortet i Løp-fanen, fargekodet per bil"
+  ]},
   { v:"v1.26", date:"21.12.2026", items:[
     "Helt ulike rundelyder per spor (bjelle, boing, laser, pling), virker på alle enheter",
     "Fanfare ved målgang og tydeligere startsignal",
@@ -1072,7 +1075,12 @@ function renderLanes(){
     }).reverse().join("");
     const flash = !isWinner && (now() - c.lastFlash) < 1200;
     const flashStyle = flash ? `box-shadow: 0 0 0 3px ${LANE_COLORS[i]}; background:${LANE_COLORS[i]}22;` : "";
+    const simBtns = (state.sim && i===0) ? `<div class="row" style="margin-top:8px; flex-wrap:wrap;">
+        <span style="color:#9fb3d1;font-size:.8rem;">Simuler passering:</span>
+        ${r.cars.map((_,j)=>`<button onclick="registerLap(${j})" style="border:2px solid ${LANE_COLORS[j]}; color:${LANE_COLORS[j]}; font-weight:700; border-radius:20px; padding:4px 12px;">● ${j+1}</button>`).join("")}
+      </div>` : "";
     return `<div class="card lane" style="border-left-color:${LANE_COLORS[i]};${isWinner?'background:#1d2f52; border-color:#2563eb;':''}${flashStyle}">
+      ${simBtns}
       <div class="row" style="justify-content:space-between;">
         <div><b>${r.names[i]}</b>${isWinner?'<span class="pill" style="background:#2563eb; font-weight:700;">🏆 VINNER</span>':(c.finished?'<span class="pill">MÅL</span>':'')}</div>
         <div style="text-align:right;font-variant-numeric:tabular-nums;">
