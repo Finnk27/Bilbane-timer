@@ -84,13 +84,44 @@
       </div>
       <div>
         <label>Bane (banenavn)</label>
-        <input type="text" id="baneName" placeholder="F.eks. Stabekk bane" style="min-width:160px;" />
+        <input type="text" id="baneName" list="baneList" placeholder="F.eks. Stabekk bane" style="min-width:160px;" onchange="registrerBane(this.value.trim()); renderBaneUI();" />
+        <datalist id="baneList"></datalist>
+        <div style="margin-top:6px;">
+          <input type="file" id="baneFoto" accept="image/*" style="display:none;" onchange="baneFotoValgt(this)" />
+          <button onclick="document.getElementById('baneFoto').click()">📷 Banefoto</button>
+          <button id="btnFotoSlett" onclick="slettBanefoto()" style="display:none;">Slett foto</button>
+          <img id="baneFotoPrev" alt="Banelayout" style="display:none; margin-top:6px; max-width:200px; border-radius:8px;" />
+        </div>
       </div>
     </div>
     <div class="card" style="margin:12px 0 0; background:#111722;">
-      <label>Bilnavn</label>
+      <label>Bilnavn (hurtigvelg fører og bil)</label>
       <div id="carNames"></div>
     </div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0;">Førere, lag og biler</h2>
+    <p class="info" style="margin-top:0;">Fører og lag hører sammen; en fører kan kjøre ulike biler. Første gang du taster inn, lagres de her og kan hurtigvelges på sporene over.</p>
+    <div class="row">
+      <div>
+        <label>Ny fører</label>
+        <input type="text" id="nyForer" placeholder="Navn" />
+      </div>
+      <div>
+        <label>Lag/team</label>
+        <input type="text" id="nyttLag" placeholder="F.eks. Stabekk MK" />
+      </div>
+      <div>
+        <label>Nytt bilmerke</label>
+        <input type="text" id="nyBil" placeholder="F.eks. Scalextric Mustang" />
+      </div>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <button class="primary" onclick="leggTilForer()">Legg til fører</button>
+      <button class="primary" onclick="leggTilBil()">Legg til bilmerke</button>
+    </div>
+    <div class="info" id="bibListe" style="margin-top:10px;"></div>
   </div>
 
   <div class="card">
@@ -186,6 +217,11 @@
 </div>
 
 <div id="viewHistory" style="display:none;">
+  <div class="card">
+    <h2 style="margin-top:0;">🏆 Banerekorder</h2>
+    <p class="info" style="margin-top:0;">Beste rundetid per bane, og beste tid per spor. Rekordene oppdateres automatisk etter hvert løp.</p>
+    <div id="recList"></div>
+  </div>
   <div class="card">
     <div class="row">
       <button class="primary" onclick="exportCSV()">Eksporter samlet CSV</button>
@@ -637,11 +673,21 @@ function renderLanePick(){
 }
 function renderCarNames(){
   const el = document.getElementById("carNames");
+  // behold det som allerede er skrevet inn
+  const prev = [];
+  for(let i=0;i<state.laneCount;i++){ const e = document.getElementById("carName"+i); prev[i] = e ? e.value : null; }
+  const bib = loadBib();
+  const fOpts = `<option value="">Fører…</option>` + bib.forere.map(f=>`<option value="${esc(f.navn)}">${esc(f.navn)}${f.lag?" ("+esc(f.lag)+")":""}</option>`).join("");
+  const bOpts = `<option value="">Bil…</option>` + bib.biler.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");
   el.innerHTML = "";
   for(let i=0;i<state.laneCount;i++){
     const wrap = document.createElement("div");
     wrap.className = "row";
-    wrap.innerHTML = `<label style="margin:0;width:44px;"><span style="color:${LANE_COLORS[i]};">●</span> ${i+1}</label><input style="flex:1;min-width:140px;" id="carName${i}" value="Bil ${i+1}" />`;
+    wrap.style.margin = "4px 0;";
+    wrap.innerHTML = `<label style="margin:0;width:32px;"><span style="color:${LANE_COLORS[i]};">●</span> ${i+1}</label>
+      <select id="laneForer${i}" style="min-width:110px;" onchange="laneVelg(${i})">${fOpts}</select>
+      <select id="laneBil${i}" style="min-width:110px;" onchange="laneVelg(${i})">${bOpts}</select>
+      <input style="flex:1;min-width:120px;" id="carName${i}" value="${esc(prev[i]!==null?prev[i]:"Bil "+(i+1))}" />`;
     el.appendChild(wrap);
   }
 }
@@ -685,6 +731,17 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.35", date:"22.12.2026", items:[
+    "Simuleringsløp gir ikke lenger banerekorder; bare ekte løp med kamera teller"
+  ]},
+  { v:"v1.34", date:"22.12.2026", items:[
+    "Fikset: fører-, bil- og banedata beholdes nå også i forhåndsvisning (tilgang til lagring er begrenset der)"
+  ]},
+  { v:"v1.33", date:"22.12.2026", items:[
+    "Baneoversikt med unike banenavn og banefoto fra telefonen (appen skalerer bildet selv)",
+    "Bibliotek for førere, lag og bilmerker som hurtigvelges på hvert spor",
+    "Banerekordliste: beste rundetid per bane og beste tid per spor, oppdateres automatisk etter hvert løp med melding ved ny banerekord"
+  ]},
   { v:"v1.32", date:"21.12.2026", items:[
     "«Leder øverst» følger nå samme regel som resultatene: ved likt rundetall leder kortest sum av fullførte runder"
   ]},
@@ -926,6 +983,7 @@ function lastBane(){
 function saveLastBane(b){
   state.lastBane = b;
   try{ localStorage.setItem("bilbane_bane", b); }catch(e){}
+  registrerBane(b); // banenavn lagres i baneoversikten for hurtigvalg
 }
 
 function newRace(){
@@ -1060,6 +1118,8 @@ function finishRace(){  const r = state.race;
   hist.push(state.result);
   persistHistory(hist);
   broadcastHistory();
+  // simulerte løp skal ikke gi banerekorder
+  if(!state.sim){ try{ oppdaterRekorder(state.result); }catch(e){} }
   document.getElementById("btnStart").disabled = false;
   renderLanes();
   showTab("results");
@@ -1237,6 +1297,157 @@ function loadHistory(){
     if(Array.isArray(h)) return h;
   }catch(e){}
   return memHistory;
+}
+
+// ---------- Baner, bibliotek (førere/lag/biler) og banerekorder ----------
+const TRACKS_KEY="bilbane_baner", LIB_KEY="bilbane_bibliotek", REC_KEY="bilbane_rekorder";
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function loadJSON(k, fb){ try{ const v=JSON.parse(localStorage.getItem(k)); if(v) return v; }catch(e){} return fb; }
+function saveJSON(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){ msg("Klarte ikke lagre (lageret kan være fullt): " + e.message, "err"); } }
+// reserve i minnet når localStorage er blokkert (f.eks. i forhåndsvisning)
+let memBaner = null, memBib = null, memRecs = null;
+function loadBaner(){ const v = loadJSON(TRACKS_KEY, null); if(v) return v; return memBaner || []; }
+function saveBaner(b){ memBaner = b; if(storageOK()) saveJSON(TRACKS_KEY, b); }
+function loadBib(){ const v = loadJSON(LIB_KEY, null); if(v) return v; return memBib || {forere:[], biler:[]}; }
+function saveBib(b){ memBib = b; if(storageOK()) saveJSON(LIB_KEY, b); }
+function loadRecs(){ const v = loadJSON(REC_KEY, null); if(v) return v; return memRecs || {}; }
+function saveRecs(r){ memRecs = r; if(storageOK()) saveJSON(REC_KEY, r); }
+
+function registrerBane(navn){
+  if(!navn) return;
+  const b = loadBaner();
+  if(!b.some(x=>x.navn===navn)){ b.push({navn, foto:null}); b.sort((a,c)=>a.navn.localeCompare(c.navn,"nb")); saveBaner(b); }
+  renderBaneUI();
+}
+function renderBaneUI(){
+  const b = loadBaner();
+  const dl = document.getElementById("baneList");
+  if(dl) dl.innerHTML = b.map(x=>`<option value="${esc(x.navn)}"></option>`).join("");
+  const inp = document.getElementById("baneName");
+  const cur = inp ? (inp.value||"").trim() : "";
+  const t = b.find(x=>x.navn===cur);
+  const img = document.getElementById("baneFotoPrev"), s = document.getElementById("btnFotoSlett");
+  if(!img || !s) return;
+  if(t && t.foto){ img.src = t.foto; img.style.display = ""; s.style.display = ""; }
+  else { img.removeAttribute("src"); img.style.display = "none"; s.style.display = "none"; }
+}
+// skaler bildet ned i appen (maks bredde, JPEG), lagrer bare den lille utgaven
+function downscaleImage(file, maxW, cb){
+  const img = new Image();
+  img.onload = ()=>{
+    const sc = Math.min(1, maxW/img.width);
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width*sc); c.height = Math.round(img.height*sc);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(img.src);
+    cb(c.toDataURL("image/jpeg", 0.72));
+  };
+  img.onerror = ()=>{ msg("Kunne ikke lese bildet. Prøv et annet foto.", "err"); };
+  img.src = URL.createObjectURL(file);
+}
+function baneFotoValgt(inp){
+  const f = inp.files && inp.files[0]; if(!f) return;
+  const navn = (document.getElementById("baneName").value||"").trim();
+  if(!navn){ msg("Skriv banenavnet først, så knyttes fotoet til riktig bane.", "err"); return; }
+  downscaleImage(f, 500, data=>{
+    const b = loadBaner(); let t = b.find(x=>x.navn===navn);
+    if(!t){ t = {navn, foto:null}; b.push(t); b.sort((a,c)=>a.navn.localeCompare(c.navn,"nb")); }
+    t.foto = data; saveBaner(b); renderBaneUI();
+    msg("Banefoto lagret for «" + navn + "».", "ok");
+  });
+  inp.value = "";
+}
+function slettBanefoto(){
+  const navn = (document.getElementById("baneName").value||"").trim();
+  const b = loadBaner(); const t = b.find(x=>x.navn===navn);
+  if(t && t.foto){ t.foto = null; saveBaner(b); renderBaneUI(); }
+}
+
+// ---------- Førere, lag og biler ----------
+function leggTilForer(){
+  const n = (document.getElementById("nyForer").value||"").trim();
+  const lag = (document.getElementById("nyttLag").value||"").trim();
+  if(!n){ msg("Skriv navnet på føreren.", "err"); return; }
+  const b = loadBib();
+  if(b.forere.some(f=>f.navn.toLowerCase()===n.toLowerCase())){ msg("Føreren finnes fra før.", "err"); return; }
+  b.forere.push({navn:n, lag}); b.forere.sort((a,c)=>a.navn.localeCompare(c.navn,"nb"));
+  saveBib(b); document.getElementById("nyForer").value=""; document.getElementById("nyttLag").value="";
+  renderBib(); renderCarNames();
+  msg("Føreren er lagt til og kan hurtigvelges på sporene.", "ok");
+}
+function leggTilBil(){
+  const n = (document.getElementById("nyBil").value||"").trim();
+  if(!n){ msg("Skriv bilmerket.", "err"); return; }
+  const b = loadBib();
+  if(b.biler.some(x=>x.toLowerCase()===n.toLowerCase())){ msg("Bilen finnes fra før.", "err"); return; }
+  b.biler.push(n); b.biler.sort((a,c)=>a.localeCompare(c,"nb"));
+  saveBib(b); document.getElementById("nyBil").value="";
+  renderBib(); renderCarNames();
+  msg("Bilmerket er lagt til og kan hurtigvelges på sporene.", "ok");
+}
+function slettForer(i){
+  const b = loadBib(); b.forere.splice(i,1); saveBib(b); renderBib(); renderCarNames();
+}
+function slettBil(i){
+  const b = loadBib(); b.biler.splice(i,1); saveBib(b); renderBib(); renderCarNames();
+}
+function renderBib(){
+  const el = document.getElementById("bibListe"); if(!el) return;
+  const b = loadBib();
+  const f = b.forere.map((x,i)=>`<span class="pill">${esc(x.navn)}${x.lag?" · "+esc(x.lag):""} <span style="cursor:pointer;" onclick="slettForer(${i})" title="Slett">✕</span></span>`).join(" ");
+  const c = b.biler.map((x,i)=>`<span class="pill">${esc(x)} <span style="cursor:pointer;" onclick="slettBil(${i})" title="Slett">✕</span></span>`).join(" ");
+  el.innerHTML = `<div><b>Førere:</b> ${f || "ingen ennå"}</div><div style="margin-top:6px;"><b>Biler:</b> ${c || "ingen ennå"}</div>`;
+}
+function laneVelg(i){
+  const fo = document.getElementById("laneForer"+i).value;
+  const bi = document.getElementById("laneBil"+i).value;
+  const inp = document.getElementById("carName"+i);
+  inp.value = fo ? (bi ? fo+" ("+bi+")" : fo) : (bi || inp.value);
+}
+
+// ---------- Banerekorder: beste rundetid per bane og per spor ----------
+function oppdaterRekorder(res){
+  if(!res || !res.bane) return;
+  registrerBane(res.bane);
+  const recs = loadRecs();
+  const tr = recs[res.bane] || (recs[res.bane] = {banerekord:null, spor:{}});
+  let nyBanerekord = false;
+  res.cars.forEach((c,i)=>{
+    const d = lapTimes(c.laps); if(!d.length) return;
+    const best = Math.min(...d);
+    if(!tr.banerekord || best < tr.banerekord.ms){
+      tr.banerekord = {ms:Math.round(best), forer:c.name, dato:res.date};
+      nyBanerekord = true;
+    }
+    const sr = tr.spor[i];
+    if(!sr || best < sr.ms){ tr.spor[i] = {ms:Math.round(best), forer:c.name, dato:res.date}; }
+  });
+  saveRecs(recs);
+  renderRecords();
+  if(nyBanerekord){
+    msg("🏁 NY BANEREKORD på " + res.bane + ": " + fmtLap(tr.banerekord.ms) + " av " + tr.banerekord.forer + "!", "ok");
+  }
+}
+function renderRecords(){
+  const el = document.getElementById("recList"); if(!el) return;
+  const recs = loadRecs(); const baner = loadBaner();
+  const navn = Object.keys(recs).sort((a,b)=>a.localeCompare(b,"nb"));
+  if(!navn.length){ el.innerHTML = '<div class="msg">Ingen rekorder ennå. Rekordene kommer automatisk når det er kjørt løp.</div>'; return; }
+  el.innerHTML = navn.map(n=>{
+    const tr = recs[n]; const t = baner.find(x=>x.navn===n);
+    const b = tr.banerekord;
+    const spor = Object.keys(tr.spor).sort((x,y)=>x-y).map(k=>{
+      const s = tr.spor[k];
+      const holderBane = b && s.ms===b.ms && s.forer===b.forer;
+      return `<div>Spor ${+k+1}: <b>${fmtLap(s.ms)}</b> · ${esc(s.forer)}${holderBane?" 🏆":""} <span class="info">(${new Date(s.dato).toLocaleDateString("nb-NO")})</span></div>`;
+    }).join("");
+    return `<div class="card" style="margin:8px 0; overflow:auto;">
+      ${t&&t.foto?`<img src="${t.foto}" alt="Banelayout" style="float:right; max-width:120px; border-radius:8px; margin:0 0 10px 10px;" />`:""}
+      <b>${esc(n)}</b>
+      <div>Banerekord: ${b?`<b>${fmtLap(b.ms)}</b> · ${esc(b.forer)} <span class="info">(${new Date(b.dato).toLocaleDateString("nb-NO")})</span>`:"ingen ennå"}</div>
+      <div class="info" style="margin-top:6px;">${spor}</div>
+    </div>`;
+  }).join("");
 }
 
 function persistHistory(hist){
@@ -1531,6 +1742,8 @@ updateModeUI();
 renderLanes();
 // gjenvinn oppsett fra forrige gang (soner, følsomhet, navn m.m.)
 loadSetup();
+// baner, bibliotek og rekorder: vis og hold hurtigvalgene ferske
+renderBaneUI(); renderBib(); renderRecords();
 // direkte til bruksanvisningen via ?hjelp=1 i adressen
 try{ if(new URLSearchParams(location.search).get("hjelp")){ openHelp(); } }catch(e){}
 document.getElementById("titleVersion").textContent = APP_VERSION; // viser alltid siste versjon fra endringsloggen
