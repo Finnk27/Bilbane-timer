@@ -326,6 +326,17 @@ function now(){ return performance.now(); }
 
 // ---------- Lyd ----------
 let audioCtx = null;
+// lås opp lyden ved første berøring hvor som helst i appen (iOS krever en berøring)
+function unlockAudio(){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state === "suspended"){
+      audioCtx.resume().then(()=>{ beep(1, 0.01, 0.0001); }); // uhoerbar tone som låser opp
+    }
+  }catch(e){}
+}
+document.addEventListener("touchend", unlockAudio, { passive:true });
+document.addEventListener("click", unlockAudio, { passive:true });
 function beep(freq=880, dur=0.15, vol=0.4, type="sine", slideTo=0){
   try{
     audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
@@ -731,6 +742,9 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.36", date:"22.12.2026", items:[
+    "Mer robust lydopplåsing på iPhone: første berøring hvor som helst i appen aktiverer lyden"
+  ]},
   { v:"v1.35", date:"22.12.2026", items:[
     "Simuleringsløp gir ikke lenger banerekorder; bare ekte løp med kamera teller"
   ]},
