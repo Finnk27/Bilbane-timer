@@ -84,13 +84,15 @@
       </div>
       <div>
         <label>Bane (banenavn)</label>
-        <input type="text" id="baneName" list="baneList" placeholder="F.eks. Stabekk bane" style="min-width:160px;" onchange="registrerBane(this.value.trim()); renderBaneUI();" />
-        <datalist id="baneList"></datalist>
+        <div class="row">
+          <select id="banePick" style="min-width:130px;" onchange="baneVelg()"></select>
+          <input type="text" id="baneName" placeholder="Ny bane: skriv navn" style="min-width:130px;" onchange="registrerBane(this.value.trim()); renderBaneUI();" />
+        </div>
         <div style="margin-top:6px;">
           <input type="file" id="baneFoto" accept="image/*" style="display:none;" onchange="baneFotoValgt(this)" />
           <button onclick="document.getElementById('baneFoto').click()">📷 Banefoto</button>
           <button id="btnFotoSlett" onclick="slettBanefoto()" style="display:none;">Slett foto</button>
-          <img id="baneFotoPrev" alt="Banelayout" style="display:none; margin-top:6px; max-width:200px; border-radius:8px;" />
+          <img id="baneFotoPrev" alt="Banelayout" title="Trykk for å se banefotoet" onclick="visBanefoto()" style="display:none; margin-top:6px; max-width:200px; border-radius:8px; cursor:pointer;" />
         </div>
       </div>
     </div>
@@ -275,6 +277,15 @@
   <button class="primary" style="margin-top:14px;" onclick="toggleSpecHistory()">📜 Historikk</button>
   <button style="margin-top:14px;" onclick="openHelp()">📖 Bruksanvisning</button>
   <div id="specHistory" style="display:none; margin-top:10px;"></div>
+</div>
+
+<div id="fotoView" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.92); z-index:60; align-items:center; justify-content:center; flex-direction:column; padding:20px;" onclick="if(event.target===this) closeFotoView()">
+  <img id="fotoViewImg" alt="Banefoto" style="max-width:95vw; max-height:70vh; border-radius:12px;" />
+  <div class="row" style="margin-top:16px;">
+    <button class="primary" onclick="document.getElementById('baneFoto').click()">📷 Bytt foto</button>
+    <button class="danger" onclick="slettBanefoto(); closeFotoView();">Slett foto</button>
+    <button onclick="closeFotoView()">Lukk</button>
+  </div>
 </div>
 
 <div id="globalMsg"></div>
@@ -742,6 +753,12 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.39", date:"22.12.2026", items:[
+    "Banefoto: trykk på fotoet for å se det stort, med knapp for å bytte det ut eller slette det"
+  ]},
+  { v:"v1.38", date:"22.12.2026", items:[
+    "Bane velges nå fra en rullemeny som fører og bilmerker; «＋ Ny bane…» legger til en ny bane"
+  ]},
   { v:"v1.37", date:"22.12.2026", items:[
     "Fikset: knappene i Løp-fanen virker nå under løpet. Bil-listen bygges bare 10 ganger/sek i stedet for 60, og simulatortastene bygges kun én gang per løp"
   ]},
@@ -1342,12 +1359,22 @@ function registrerBane(navn){
   if(!b.some(x=>x.navn===navn)){ b.push({navn, foto:null}); b.sort((a,c)=>a.navn.localeCompare(c.navn,"nb")); saveBaner(b); }
   renderBaneUI();
 }
+function baneVelg(){
+  const sel = document.getElementById("banePick");
+  const v = sel.value;
+  if(v === "__ny"){ sel.value = ""; document.getElementById("baneName").focus(); return; }
+  if(v){ document.getElementById("baneName").value = v; renderBaneUI(); }
+}
 function renderBaneUI(){
   const b = loadBaner();
-  const dl = document.getElementById("baneList");
-  if(dl) dl.innerHTML = b.map(x=>`<option value="${esc(x.navn)}"></option>`).join("");
+  const sel = document.getElementById("banePick");
   const inp = document.getElementById("baneName");
   const cur = inp ? (inp.value||"").trim() : "";
+  if(sel){
+    sel.innerHTML = `<option value="">Velg bane…</option>` +
+      b.map(x=>`<option value="${esc(x.navn)}"${x.navn===cur?" selected":""}>${esc(x.navn)}</option>`).join("") +
+      `<option value="__ny">＋ Ny bane…</option>`;
+  }
   const t = b.find(x=>x.navn===cur);
   const img = document.getElementById("baneFotoPrev"), s = document.getElementById("btnFotoSlett");
   if(!img || !s) return;
@@ -1384,6 +1411,17 @@ function slettBanefoto(){
   const navn = (document.getElementById("baneName").value||"").trim();
   const b = loadBaner(); const t = b.find(x=>x.navn===navn);
   if(t && t.foto){ t.foto = null; saveBaner(b); renderBaneUI(); }
+}
+// se banefotoet stort, og enkelt bytte det ut
+function visBanefoto(){
+  const navn = (document.getElementById("baneName").value||"").trim();
+  const t = loadBaner().find(x=>x.navn===navn);
+  if(!t || !t.foto) return;
+  document.getElementById("fotoViewImg").src = t.foto;
+  document.getElementById("fotoView").style.display = "flex";
+}
+function closeFotoView(){
+  document.getElementById("fotoView").style.display = "none";
 }
 
 // ---------- Førere, lag og biler ----------
