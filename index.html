@@ -97,7 +97,7 @@
       </div>
     </div>
     <div class="card" style="margin:12px 0 0; background:#111722;">
-      <label>Bilnavn (hurtigvelg fører og bil)</label>
+      <label>Banens spor: velg fører og bil for hvert spor</label>
       <div id="carNames"></div>
     </div>
   </div>
@@ -261,7 +261,7 @@
     Tidtaking og rundeteller med mobilkameraet<br />for opp til 4 spor.<br />Live-skjerm, resultater og eksport til regneark.
   </div>
   <button class="primary" style="font-size:1.2rem; padding:16px 40px; margin-top:28px;" onclick="closeSplash()">Start appen</button>
-  <div id="splashVersion" style="color:#5b6b84; font-size:.8rem; margin-top:24px;"></div>
+  <div id="splashVersion" style="color:#c9d6ea; font-size:.8rem; margin-top:24px;"></div>
   <div id="updBanner" onclick="applyUpdate()" style="display:none; cursor:pointer; margin-top:14px; background:#2563eb; color:#fff; font-weight:700; border-radius:10px; padding:12px 18px;"></div>
   <div style="margin-top:10px;"><span onclick="splashHelp()" title="Bruksanvisning" style="cursor:pointer; font-size:1.3rem;">❓</span></div>
   <div style="margin-top:14px;"><a href="#" onclick="showWhatsNew(); return false;" style="color:#9fb3d1; text-decoration:underline;">Nytt i denne versjonen</a></div>
@@ -703,13 +703,18 @@ function renderCarNames(){
   const bOpts = `<option value="">Bil…</option>` + bib.biler.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");
   el.innerHTML = "";
   for(let i=0;i<state.laneCount;i++){
+    // hvert spor får egen avdeling: spor 1 = ytre bane, siste spor = indre bane
+    const posTxt = i===0 ? "ytre bane" : (i===state.laneCount-1 ? "indre bane" : "spor");
+    const tittel = `Spor ${i+1}${posTxt==="spor"?"":" · "+posTxt}`;
     const wrap = document.createElement("div");
-    wrap.className = "row";
-    wrap.style.margin = "4px 0;";
-    wrap.innerHTML = `<label style="margin:0;width:32px;"><span style="color:${LANE_COLORS[i]};">●</span> ${i+1}</label>
-      <select id="laneForer${i}" style="min-width:110px;" onchange="laneVelg(${i})">${fOpts}</select>
-      <select id="laneBil${i}" style="min-width:110px;" onchange="laneVelg(${i})">${bOpts}</select>
-      <input style="flex:1;min-width:120px;" id="carName${i}" value="${esc(prev[i]!==null?prev[i]:"Bil "+(i+1))}" />`;
+    wrap.className = "card";
+    wrap.style.margin = "8px 0; background:#0d1524; border-left:4px solid " + LANE_COLORS[i] + ";";
+    wrap.innerHTML = `<div style="margin-bottom:6px;"><b><span style="color:${LANE_COLORS[i]};">●</span> ${esc(tittel)}</b></div>
+      <div class="row" style="flex-wrap:wrap;">
+        <select id="laneForer${i}" style="min-width:110px;" onchange="laneVelg(${i})">${fOpts}</select>
+        <select id="laneBil${i}" style="min-width:110px;" onchange="laneVelg(${i})">${bOpts}</select>
+        <input style="flex:1;min-width:120px;" id="carName${i}" placeholder="Navn i løpet" value="${esc(prev[i]!==null?prev[i]:"Bil "+(i+1))}" />
+      </div>`;
     el.appendChild(wrap);
   }
 }
@@ -753,6 +758,10 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.41", date:"22.12.2026", items:[
+    "Sporene i Oppsett er nå egne avdelinger merket «Spor 1 · ytre bane» osv., siste spor merkes «indre bane»",
+    "Versjonsnummeret på startsiden er lysere og synes bedre mot bakgrunnen"
+  ]},
   { v:"v1.40", date:"22.12.2026", items:[
     "Tydeligere banefoto-knapper: «Legg til banefoto» / «Nytt foto», og fotoet åpnes i fullskjerm ved trykk på selve bildet"
   ]},
