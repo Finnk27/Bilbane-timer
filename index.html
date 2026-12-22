@@ -742,6 +742,9 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.37", date:"22.12.2026", items:[
+    "Fikset: knappene i Løp-fanen virker nå under løpet. Bil-listen bygges bare 10 ganger/sek i stedet for 60, og simulatortastene bygges kun én gang per løp"
+  ]},
   { v:"v1.36", date:"22.12.2026", items:[
     "Mer robust lydopplåsing på iPhone: første berøring hvor som helst i appen aktiverer lyden"
   ]},
@@ -1073,8 +1076,8 @@ function raceInfoText(){
     : `Rundebasert: ${r.lapsTarget} runder · ${r.names.length} biler` + (r.bane ? ` · ${r.bane}` : "");
 }
 
-function tickLoop(){
-  const r = state.race;
+let lastLaneRenderMs = 0; // hindrer for tett gjenbygging av løpslisten
+function tickLoop(){  const r = state.race;
   if(!r || r.phase!=="running") return;
   const elapsed = now() - r.startAt;
   document.getElementById("raceClock").textContent = fmtTime(elapsed);
@@ -1089,7 +1092,8 @@ function tickLoop(){
       : raceInfoText();
   }
   if(r.mode==="time" && elapsed >= r.durationMs){ finishRace(); return; }
-  renderLanes();
+  // begrens gjenbygging av bil-listen til 10 ganger/sek (berøringer virker da under løpet)
+  if(now() - lastLaneRenderMs > 100){ lastLaneRenderMs = now(); renderLanes(); }
   broadcastState();
   requestAnimationFrame(tickLoop);
 }
@@ -1187,18 +1191,23 @@ function renderLanes(){
     // samme regel som sluttresultatet: flest runder, ved likt rundetall kortest sum av fullførte runder
     order.sort((a,b)=> (r.cars[b].laps.length - r.cars[a].laps.length) || (lapSumMs(r.cars[a]) - lapSumMs(r.cars[b])));
   }
-  // simuleringsknapper: rett under Start-knappene, tekst over tastene
+  // simuleringsknapper: bygges bare én gang per løp (ikke 60 ganger/sek, da bleberøringene borte på iPhone)
   const simBar = document.getElementById("simBar");
   if(simBar){
     if(state.sim){
-      simBar.style.display = "";
-      simBar.innerHTML = `<div style="color:#9fb3d1;font-size:.8rem;margin-top:8px;">Simuler passering:</div>
-        <div class="row" style="flex-wrap:wrap;">
-        ${r.cars.map((_,j)=>`<button onclick="registerLap(${j})" style="border:2px solid ${LANE_COLORS[j]}; color:${LANE_COLORS[j]}; font-weight:700; border-radius:20px; padding:6px 16px;">● ${j+1}</button>`).join("")}
-        </div>`;
+      const key = r.startAt + ":" + state.laneCount;
+      if(simBar._raceKey !== key){
+        simBar._raceKey = key;
+        simBar.style.display = "";
+        simBar.innerHTML = `<div style="color:#9fb3d1;font-size:.8rem;margin-top:8px;">Simuler passering:</div>
+          <div class="row" style="flex-wrap:wrap;">
+          ${r.cars.map((_,j)=>`<button onclick="registerLap(${j})" style="border:2px solid ${LANE_COLORS[j]}; color:${LANE_COLORS[j]}; font-weight:700; border-radius:20px; padding:6px 16px;">● ${j+1}</button>`).join("")}
+          </div>`;
+      }
     } else {
       simBar.style.display = "none";
       simBar.innerHTML = "";
+      simBar._raceKey = "";
     }
   }
   el.innerHTML = order.map(i=>{
