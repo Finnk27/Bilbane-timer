@@ -92,6 +92,7 @@
           <input type="file" id="baneFoto" accept="image/*" style="display:none;" onchange="baneFotoValgt(this)" />
           <button id="btnBanefoto" onclick="document.getElementById('baneFoto').click()">📷 Legg til banefoto</button>
           <button id="btnFotoSlett" onclick="slettBanefoto()" style="display:none;">Slett foto</button>
+          <button id="btnBaneSlett" class="danger" onclick="slettBane()" style="display:none;">🗑 Slett bane</button>
           <img id="baneFotoPrev" alt="Banelayout" title="Trykk for å se banefotoet" onclick="visBanefoto()" style="display:none; margin-top:6px; max-width:200px; border-radius:8px; cursor:pointer;" />
         </div>
       </div>
@@ -758,6 +759,9 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.42", date:"22.12.2026", items:[
+    "Ny knapp «🗑 Slett bane» i Oppsett: vises når en lagret bane er valgt, og sletter banen, banefotoet og banens rekorder etter bekreftelse"
+  ]},
   { v:"v1.41", date:"22.12.2026", items:[
     "Sporene i Oppsett er nå egne avdelinger merket «Spor 1 · ytre bane» osv., siste spor merkes «indre bane»",
     "Versjonsnummeret på startsiden er lysere og synes bedre mot bakgrunnen"
@@ -1390,6 +1394,8 @@ function renderBaneUI(){
   const t = b.find(x=>x.navn===cur);
   const img = document.getElementById("baneFotoPrev"), s = document.getElementById("btnFotoSlett");
   const bf = document.getElementById("btnBanefoto");
+  const bs = document.getElementById("btnBaneSlett");
+  if(bs) bs.style.display = t ? "" : "none";
   if(!img || !s) return;
   if(t && t.foto){
     img.src = t.foto; img.style.display = ""; s.style.display = "";
@@ -1431,6 +1437,27 @@ function slettBanefoto(){
   const navn = (document.getElementById("baneName").value||"").trim();
   const b = loadBaner(); const t = b.find(x=>x.navn===navn);
   if(t && t.foto){ t.foto = null; saveBaner(b); renderBaneUI(); }
+}
+// slett en lagret bane, inkludert banefoto og tilhørende rekorder
+function slettBane(){
+  const navn = (document.getElementById("baneName").value||"").trim();
+  if(!navn) return;
+  const b = loadBaner();
+  const t = b.find(x=>x.navn===navn);
+  if(!t){ msg("Banen «" + navn + "» er ikke lagret ennå.", "err"); return; }
+  const recs = loadRecs();
+  const nRec = recs && recs[navn] ? Object.keys(recs[navn]).length : 0;
+  const spm = "Slette banen «" + navn + "»?" +
+    (t.foto ? "\nBanefotoet slettes sammen med banen." : "") +
+    (nRec ? "\n" + nRec + " lagrede rekord(er) for banen slettes også." : "");
+  if(!confirm(spm)) return;
+  const ny = b.filter(x=>x.navn!==navn);
+  saveBaner(ny);
+  if(recs && recs[navn]){ delete recs[navn]; saveRecs(recs); }
+  const inp = document.getElementById("baneName");
+  if(inp) inp.value = "";
+  renderBaneUI(); renderRecords();
+  msg("Banen «" + navn + "» er slettet" + (nRec ? " sammen med " + nRec + " rekord(er)" : "") + ".", "ok");
 }
 // se banefotoet stort, og enkelt bytte det ut
 function visBanefoto(){
