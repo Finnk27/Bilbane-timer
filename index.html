@@ -90,7 +90,7 @@
         </div>
         <div style="margin-top:6px;">
           <input type="file" id="baneFoto" accept="image/*" style="display:none;" onchange="baneFotoValgt(this)" />
-          <button onclick="document.getElementById('baneFoto').click()">📷 Banefoto</button>
+          <button id="btnBanefoto" onclick="document.getElementById('baneFoto').click()">📷 Legg til banefoto</button>
           <button id="btnFotoSlett" onclick="slettBanefoto()" style="display:none;">Slett foto</button>
           <img id="baneFotoPrev" alt="Banelayout" title="Trykk for å se banefotoet" onclick="visBanefoto()" style="display:none; margin-top:6px; max-width:200px; border-radius:8px; cursor:pointer;" />
         </div>
@@ -753,6 +753,9 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.40", date:"22.12.2026", items:[
+    "Tydeligere banefoto-knapper: «Legg til banefoto» / «Nytt foto», og fotoet åpnes i fullskjerm ved trykk på selve bildet"
+  ]},
   { v:"v1.39", date:"22.12.2026", items:[
     "Banefoto: trykk på fotoet for å se det stort, med knapp for å bytte det ut eller slette det"
   ]},
@@ -1377,9 +1380,17 @@ function renderBaneUI(){
   }
   const t = b.find(x=>x.navn===cur);
   const img = document.getElementById("baneFotoPrev"), s = document.getElementById("btnFotoSlett");
+  const bf = document.getElementById("btnBanefoto");
   if(!img || !s) return;
-  if(t && t.foto){ img.src = t.foto; img.style.display = ""; s.style.display = ""; }
-  else { img.removeAttribute("src"); img.style.display = "none"; s.style.display = "none"; }
+  if(t && t.foto){
+    img.src = t.foto; img.style.display = ""; s.style.display = "";
+    if(bf) bf.textContent = "📷 Nytt foto";
+    img.title = "Trykk på fotoet for å se det stort eller bytte det";
+  } else {
+    img.removeAttribute("src"); img.style.display = "none"; s.style.display = "none";
+    if(bf) bf.textContent = "📷 Legg til banefoto";
+    img.title = "";
+  }
 }
 // skaler bildet ned i appen (maks bredde, JPEG), lagrer bare den lille utgaven
 function downscaleImage(file, maxW, cb){
