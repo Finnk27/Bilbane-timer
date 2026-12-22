@@ -83,10 +83,11 @@
         <input type="number" id="countdown" value="3" min="1" max="10" />
       </div>
       <div>
-        <label>Bane (banenavn)</label>
+        <label>Velg bane / legg inn ny bane</label>
         <div class="row">
           <select id="banePick" style="min-width:130px;" onchange="baneVelg()"></select>
           <input type="text" id="baneName" placeholder="Ny bane: skriv navn" style="min-width:130px;" onchange="registrerBane(this.value.trim()); renderBaneUI();" />
+          <span id="baneValgt" class="pill" style="display:none; cursor:pointer;" onclick="visBaneInput()" title="Trykk for å legge inn et nytt banenavn"></span>
         </div>
         <div style="margin-top:6px;">
           <input type="file" id="baneFoto" accept="image/*" style="display:none;" onchange="baneFotoValgt(this)" />
@@ -385,13 +386,9 @@ function testSounds(){
   try{
     audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
     if(audioCtx.state === "suspended") audioCtx.resume();
-    startSignal();
-    setTimeout(()=>lapSound(0), 1300);
-    setTimeout(()=>lapSound(1), 2200);
-    setTimeout(()=>lapSound(2), 3100);
-    setTimeout(()=>lapSound(3), 4000);
-    setTimeout(()=>finishSignal(), 5000);
-    msg("Test: startlyd, deretter lydene for spor 1–4 (bjelle, boing, laser, pling), til slutt målfanfaren.", "ok");
+    const n = Math.max(1, state.laneCount||1);
+    for(let i=0;i<n;i++) setTimeout(()=>lapSound(i), 200 + i*900);
+    msg("Test: passeringslydene for de " + n + " sporene.", "ok");
   }catch(e){ msg("Kunne ikke spille lyd her: " + e.message, "err"); }
 }
 function startSignal(){
@@ -707,6 +704,8 @@ function renderCarNames(){
     // hvert spor får egen avdeling: spor 1 = ytre bane, siste spor = indre bane
     const posTxt = i===0 ? "ytre bane" : (i===state.laneCount-1 ? "indre bane" : "spor");
     const tittel = `Spor ${i+1}${posTxt==="spor"?"":" · "+posTxt}`;
+    let val = prev[i]!==null ? prev[i] : "";
+    if(new RegExp("^Bil "+(i+1)+"$").test(val)) val = ""; // gamle standardnavn vises ikke lenger
     const wrap = document.createElement("div");
     wrap.className = "card";
     wrap.style.margin = "8px 0; background:#0d1524; border-left:4px solid " + LANE_COLORS[i] + ";";
@@ -714,7 +713,8 @@ function renderCarNames(){
       <div class="row" style="flex-wrap:wrap;">
         <select id="laneForer${i}" style="min-width:110px;" onchange="laneVelg(${i})">${fOpts}</select>
         <select id="laneBil${i}" style="min-width:110px;" onchange="laneVelg(${i})">${bOpts}</select>
-        <input style="flex:1;min-width:120px;" id="carName${i}" placeholder="Navn i løpet" value="${esc(prev[i]!==null?prev[i]:"Bil "+(i+1))}" />
+        <span id="laneNavn${i}" class="pill"${val?"":" style=\"display:none;\""}>${esc(val)}</span>
+        <input type="hidden" id="carName${i}" value="${esc(val)}" />
       </div>`;
     el.appendChild(wrap);
   }
@@ -759,6 +759,11 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.43", date:"22.12.2026", items:[
+    "Feltet «Bil 1» osv. er borte fra sporkortene: navnet settes automatisk av fører/bil-valgene og vises som en liten merkelapp",
+    "«🔊 Test lyd» spiller bare sporenes passeringslyder (ikke startlyd og målfanfare), ett per spor",
+    "Banevalget heter «Velg bane / legg inn ny bane»: velges en lagret bane, vises en hake «✓ navn» i stedet for at navnet gjentas i tekstfeltet"
+  ]},
   { v:"v1.42", date:"22.12.2026", items:[
     "Ny knapp «🗑 Slett bane» i Oppsett: vises når en lagret bane er valgt, og sletter banen, banefotoet og banens rekorder etter bekreftelse"
   ]},
@@ -1378,8 +1383,15 @@ function registrerBane(navn){
 function baneVelg(){
   const sel = document.getElementById("banePick");
   const v = sel.value;
-  if(v === "__ny"){ sel.value = ""; document.getElementById("baneName").focus(); return; }
+  if(v === "__ny"){ sel.value = ""; visBaneInput(); return; }
   if(v){ document.getElementById("baneName").value = v; renderBaneUI(); }
+}
+// vis inntastingsfeltet for et nytt banenavn (og skjul haken)
+function visBaneInput(){
+  const inp = document.getElementById("baneName");
+  const chip = document.getElementById("baneValgt");
+  if(inp){ inp.style.display = ""; inp.value = ""; inp.focus(); }
+  if(chip) chip.style.display = "none";
 }
 function renderBaneUI(){
   const b = loadBaner();
@@ -1396,6 +1408,12 @@ function renderBaneUI(){
   const bf = document.getElementById("btnBanefoto");
   const bs = document.getElementById("btnBaneSlett");
   if(bs) bs.style.display = t ? "" : "none";
+  // er en lagret bane valgt, vis en hake i stedet for å gjenta navnet i tekstfeltet
+  const chip = document.getElementById("baneValgt");
+  if(chip && inp){
+    if(t){ inp.style.display = "none"; chip.style.display = ""; chip.textContent = "✓ " + cur; }
+    else { inp.style.display = ""; chip.style.display = "none"; }
+  }
   if(!img || !s) return;
   if(t && t.foto){
     img.src = t.foto; img.style.display = ""; s.style.display = "";
@@ -1510,7 +1528,10 @@ function laneVelg(i){
   const fo = document.getElementById("laneForer"+i).value;
   const bi = document.getElementById("laneBil"+i).value;
   const inp = document.getElementById("carName"+i);
-  inp.value = fo ? (bi ? fo+" ("+bi+")" : fo) : (bi || inp.value);
+  if(!inp) return;
+  if(fo || bi) inp.value = fo ? (bi ? fo+" ("+bi+")" : fo) : bi;
+  const pill = document.getElementById("laneNavn"+i);
+  if(pill){ pill.textContent = inp.value; pill.style.display = inp.value ? "" : "none"; }
 }
 
 // ---------- Banerekorder: beste rundetid per bane og per spor ----------
@@ -1861,6 +1882,7 @@ showSplash();
 (function initBane(){
   const b = lastBane();
   if(b) document.getElementById("baneName").value = b;
+  renderBaneUI();
 })();
 
 // ---------- App-ikon og manifest (PWA), generert i filen ----------
