@@ -55,6 +55,9 @@
 </div>
 
 <div id="viewSetup">
+  <div class="card" style="background:#1a2230; border:1px dashed #33415c;">
+    <p class="info" style="margin:0;">ℹ️ <b>Merk:</b> Denne timeren/rundetelleren er laget for analoge bilbaner der samme bil passerer start/mål i samme spor gjennom hele løpet.</p>
+  </div>
   <div class="card">
     <h2 style="margin-top:0;">Bane og løp</h2>
     <div class="row">
@@ -76,11 +79,15 @@
       </div>
       <div>
         <label id="amountLabel">Antall minutter</label>
-        <input type="number" id="raceAmount" value="5" min="1" step="1" />
+        <input type="number" id="raceAmount" value="3" min="1" step="1" />
       </div>
       <div>
         <label>Nedtelling (sek)</label>
-        <input type="number" id="countdown" value="3" min="1" max="10" />
+        <input type="number" id="countdown" value="6" min="1" max="10" />
+      </div>
+      <div>
+        <label>Klubb/arrangør (valgfritt)</label>
+        <input type="text" id="klubbNavn" placeholder="F.eks. Stabekk MK" style="min-width:130px;" onchange="saveKlubb()" />
       </div>
       <div>
         <label>Velg bane / legg inn ny bane</label>
@@ -182,6 +189,8 @@
       <div>
         <button class="primary" id="btnStart" onclick="startRace()">Start</button>
         <button onclick="finishRace()" id="btnFinish">Mål nå</button>
+        <button id="btnTrain" onclick="toggleTraining()">🏋 Treningsmodus</button>
+        <button id="btnTrainReset" onclick="resetTraining()" style="display:none;">↺ Nullstill</button>
         <button class="danger" onclick="abortRace()">Avbryt</button>
         <button id="btnSortLead" onclick="toggleSortLead()">⇅ Leder øverst: på</button>
       </div>
@@ -189,7 +198,9 @@
     </div>
   </div>
   <div id="countdownOverlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.85); align-items:center; justify-content:center; z-index:50; flex-direction:column;">
+    <div id="countLights" style="display:flex; gap:18px; margin-bottom:24px; justify-content:center; flex-wrap:wrap; max-width:264px; row-gap:14px;"></div>
     <div style="font-size:8rem; font-weight:800;" id="countNum">3</div>
+    <div id="countFalse" style="display:none; margin-top:18px; font-size:1.3rem; font-weight:700; color:#f87171; text-align:center;"></div>
   </div>
   <div id="lanesLive"></div>
   <div class="card">
@@ -231,6 +242,12 @@
       <button class="primary" onclick="exportCSV()">Eksporter samlet CSV</button>
       <button class="danger" onclick="clearHistory()">Slett all historikk</button>
     </div>
+    <div class="row" style="margin-top:10px; border-top:1px solid #263043; padding-top:10px;">
+      <button onclick="exportAllData()">⬇ Sikkerhetskopi (alle data)</button>
+      <button onclick="document.getElementById('impFile').click()">⬆ Gjenopprett fra sikkerhetskopi</button>
+      <input type="file" id="impFile" accept=".json,application/json" style="display:none;" onchange="importAllData(this)" />
+    </div>
+    <p class="info" style="margin-top:8px;">Sikkerhetskopien inneholder alle løp, baner med foto, fører- og billiste, rekorder og oppsettet (soner og følsomhet). Ta en kopi med jevne mellomrom, og før du bytter telefon.</p>
     <div id="historyList" style="margin-top:10px;"></div>
   </div>
 </div>
@@ -315,6 +332,7 @@ const state = {
   sim: false,
   race: null,
   result: null,
+  club: "",
 };
 
 // ---------- Hjelpefunksjoner ----------
@@ -583,6 +601,7 @@ const SETUP_KEY = "bilbane_setup";
 function saveSetup(){
   const data = {
     laneCount: state.laneCount,
+    club: state.club || "",
     activeLane: state.activeLane,
     sens: state.sens,
     torch: state.torchOn === true,
@@ -593,11 +612,17 @@ function saveSetup(){
   };
   try{ localStorage.setItem(SETUP_KEY, JSON.stringify(data)); }catch(e){ state.savedSetup = data; }
 }
+function saveKlubb(){
+  state.club = (document.getElementById("klubbNavn").value || "").trim();
+  saveSetup();
+  broadcastState(true);
+}
 function loadSetup(){
   let d = null;
   try{ d = JSON.parse(localStorage.getItem(SETUP_KEY)); }catch(e){}
   if(!d) d = state.savedSetup || null;
   if(!d) return false;
+  if(typeof d.club === "string"){ state.club = d.club; const k = document.getElementById("klubbNavn"); if(k) k.value = d.club; }
   if(Array.isArray(d.zones) && d.zones.length){
     const lc = Math.min(4, Math.max(1, d.laneCount || d.zones.length));
     setLaneCount(lc);
@@ -662,6 +687,7 @@ function startDetectionLoop(){
         if(!z) return;
         const d = zoneDiff(z, img);
         const r = state.race;
+        if(r && r.phase==="countdown" && d > state.sens){ falseStart(i); return; }
         if(r && r.phase==="running" && !r.cars[i].finished && d > state.sens){
           registerLap(i);
         }
@@ -677,7 +703,7 @@ function updateModeUI(){
   const isTime = document.getElementById("mode").value === "time";
   document.getElementById("amountLabel").textContent = isTime ? "Antall minutter" : "Antall runder";
   const amt = document.getElementById("raceAmount");
-  amt.value = isTime ? 5 : 20;
+  amt.value = isTime ? 3 : 10;
   amt.min = 1;
 }
 function renderLanePick(){
@@ -731,6 +757,7 @@ function buildSimBtns(){
     const trigger = (e)=>{ e.preventDefault(); e.stopPropagation();
       if(audioCtx && audioCtx.state==="suspended") audioCtx.resume();
       if(state.race && state.race.phase==="running" && !state.race.cars[i].finished) registerLap(i);
+      else if(state.race && state.race.phase=="countdown") falseStart(i);
     };
     b.addEventListener("pointerdown", trigger);
     b.addEventListener("touchstart", trigger, {passive:false});
@@ -744,6 +771,9 @@ window.addEventListener("keydown", (e)=>{
   if(n >= 1 && n <= 4 && state.race && state.race.phase==="running" && !state.race.cars[n-1].finished){
     e.preventDefault();
     registerLap(n-1);
+  } else if(n >= 1 && n <= 4 && state.race && state.race.phase==="countdown"){
+    e.preventDefault();
+    falseStart(n-1);
   }
 });
 function toggleSim(){
@@ -759,6 +789,39 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.51", date:"23.12.2026", items:[
+    "Bruksanvisningen er oppdatert med startlys og GO!, falskstart, treningsmodus med nullstill, klubbnavn, banevalg med sletting, sikkerhetskopi med fletting/erstatt og klubbarbeidsflyt"
+  ]},
+  { v:"v1.50", date:"23.12.2026", items:[
+    "«Gjenopprett fra sikkerhetskopi» kan nå FLETTE dataene inn i eksisterende: nye løp legges til, løp som finnes fra før hoppes over (ingen duplikater), baner/førere/biler slås sammen etter navn, og rekorder der raskeste tid vinner",
+    "Erstatt-alternativet fins fortsatt (andre valg etter flette-spørsmålet), for overføring til en ny telefon"
+  ]},
+  { v:"v1.49", date:"23.12.2026", items:[
+    "Nedtellingstallene er mye større: hvert tall er omtrent to prikker bredt, tilpasset prikkstørrelsen i startlyset"
+  ]},
+  { v:"v1.48", date:"23.12.2026", items:[
+    "Ved start vises «GO!» i bokstaver som fyller hele skjermen (erstatter de grønne prikkene), med den korte hvite flashen rett bak"
+  ]},
+  { v:"v1.47", date:"23.12.2026", items:[
+    "Startlyset ved 6 sekunder eller mer viser nå 12 prikker: to linjer à 6 rett under hverandre, og prikkene tennes parallelt én og én på hver linje"
+  ]},
+  { v:"v1.46", date:"23.12.2026", items:[
+    "Treningsmodus: beste rundetid med fører, lag og bilmerke står øverst i Løp-fanen og på live-skjermen, oppdatert løpende",
+    "Ny «↺ Nullstill»-knapp under trening: tømmer rundelistene (og beste tiden) mens treningen fortsetter",
+    "Nedtelling på 6 sekunder eller mer viser 6 prikker i to linjer som tenner én og én; ellers som før"
+  ]},
+  { v:"v1.45", date:"23.12.2026", items:[
+    "Nye standardverdier: nedtelling 6 sekunder, tidsbasert løp 3 minutter, rundebasert løp 10 runder",
+    "Ved GO! flasher skjermen hvitt én gang, og lommelykten blinker én gang hvis den ikke er i bruk",
+    "Startlyset tenner de røde lampene de siste 3 sekundene av nedtellingen"
+  ]},
+  { v:"v1.44", date:"23.12.2026", items:[
+    "Ny treningsmodus i Løp-fanen: fri kjøring uten løp, med rundetelling og beste tid per bil. Følsomheten og sonene kan justeres i Oppsett mens treningsmodus står på",
+    "Startlys under nedtellingen: ett rødt lys per sekund, alle grønne ved start. Biler som krysser sonen før start gir «⚠️ FALSK START» med bilens navn",
+    "Klubb/arrangør kan fylles inn i Oppsett og vises på live-skjermen, i resultatene og som egen kolonne i CSV-eksporten",
+    "Sikkerhetskopi i Historikk-fanen: last ned alle data (løp, baner med foto, førere/biler, rekorder, oppsett) som fil, og gjenopprett på en annen telefon",
+    "Info-tekst øverst i Oppsett om at appen er laget for analoge baner der samme bil holder samme spor gjennom hele løpet"
+  ]},
   { v:"v1.43", date:"22.12.2026", items:[
     "Feltet «Bil 1» osv. er borte fra sporkortene: navnet settes automatisk av fører/bil-valgene og vises som en liten merkelapp",
     "«🔊 Test lyd» spiller bare sporenes passeringslyder (ikke startlyd og målfanfare), ett per spor",
@@ -886,40 +949,66 @@ const HELP_HTML = `
 
 <h3>4. Før løpet</h3>
 <ul>
-  <li><b>Antall spor:</b> 1–4. <b>Bilnavn:</b> valgfrie.</li>
-  <li><b>Løpsmodus:</b> tidsbasert (f.eks. 5 min) eller rundebasert (f.eks. 20 runder). Rundebasert løp avsluttes når første bil er i mål; resten rangeres etter fullførte runder.</li>
-  <li><b>Nedtelling:</b> antall sekunder før start.</li>
-  <li><b>Bane:</b> forrige banenavn står som default; appen spør ved start om det skal endres.</li>
+  <li><b>Antall spor:</b> 1–4. Fører og bil velges fra listene på hvert sporkort; navnet settes automatisk (f.eks. «Frode (Mustang)»).</li>
+  <li><b>Løpsmodus:</b> tidsbasert (standard 3 min) eller rundebasert (standard 10 runder). Rundebasert løp avsluttes når første bil er i mål; resten rangeres etter fullførte runder.</li>
+  <li><b>Nedtelling:</b> standard 6 sekunder. Se startlyset under pkt. 5.</li>
+  <li><b>Bane:</b> «Velg bane / legg inn ny bane». Velges en lagret bane, vises en hake «✓ navn» som bekrefter at dette er gjeldende bane. Nye baner skrives inn i tekstfeltet. Banefoto kan legges til (trykk på fotoet for fullskjerm, bytte eller slette). Knappen «🗑 Slett bane» fjerner banen, fotoet og banens rekorder etter bekreftelse.</li>
+  <li><b>Klubb/arrangør:</b> valgfritt navn som vises på live-skjermen, i resultatene og som egen kolonne i CSV-en.</li>
 </ul>
 
-<h3>5. Under løpet</h3>
+<h3>5. Under løpet: startlys, GO! og falskstart</h3>
 <ol>
-  <li>Fanen <b>Løp</b> → «Start». Nedtelling med pip, deretter startsignal.</li>
-  <li>Passeringer registreres automatisk i sonene. Bilens kort blinker i bilens farge, og hver bil har egen piptone (lavere tone for spor 1, høyere utover).</li>
+  <li>Fanen <b>Løp</b> → «Start». Nedtellingen viser et startlys: ved 6 sekunder eller mer 12 prikker i to linjer à 6, som tennes paralellt én og én på hver linje; ved kortere nedtelling 3 prikker de siste sekundene. Tallene er store, ca. to prikker breie.</li>
+  <li>Ved start: alle prikkene forsvinner og <b>GO!</b> står på skjermen i store bokstaver, med en kort hvit flash. Lommelykten blinker én gang hvis den ikke er i bruk.</li>
+  <li><b>Falskstart:</b> krysser en bil sonen før grønt lys (også med simulatorknappene/tastene), varsles «⚠️ FALSK START» med bilens navn.</li>
+  <li>Passeringer registreres automatisk i sonene. Bilens kort blinker i bilens farge, og hver bil har egen lyd (bjelle, boing, laser, pling).</li>
 </ol>
-<p>Per bil vises: runder, totaltid, siste rundetid, beste rundetid (⭐ eget, 🏆 best av alle) og rundeliste. Knapper: <b>Start</b>, <b>Mål nå</b> (avslutter umiddelbart) og <b>Avbryt</b> (uten lagring).</p>
+<p>Per bil vises: runder, totaltid, siste rundetid, beste rundetid (⭐ eget, 🏆 best av alle) og rundeliste. Knapper: <b>Start</b>, <b>Mål nå</b> (avslutter umiddelbart), <b>Treningsmodus</b>, <b>Avbryt</b> (uten lagring) og <b>⇅ Leder øverst</b> (ledende bil øverst i listen, valget lagres).</p>
 
-<h3>6. Etter løpet</h3>
-<p>Vinneren markeres med 🏆 og blå bakgrunn. Beste rundetid vises med rundenummer, f.eks. 12,34 (R5). Rundebaserte løp: bare vinnerbilen oppføres med løpstid. Resultatet lagres automatisk med fortløpende løps-ID og banenavn.</p>
+<h3>6. Treningsmodus</h3>
+<p>«🏋 Treningsmodus» i Løp-fanen gir fri kjøring uten løp: rundetelling, lyder og beste tid per bil virker som vanlig, men ingenting lagres i historikk eller rekorder.</p>
+<ul>
+  <li><b>Beste rundetid</b> med fører, lag og bilmerke står øverst på skjermen og på live-skjermen, oppdatert løpende.</li>
+  <li><b>Fininnstilling:</b> følsomheten og sonene kan justeres i Oppsett-fanen mens treningen pågår, og endringene virker umiddelbart for neste passering. Perfekt til å finne riktig følsomhet.</li>
+  <li><b>↺ Nullstill</b> tømmer rundelistene og beste tiden mens treningen fortsetter, f.eks. når en ny fører overtar.</li>
+  <li>«⏹ Stopp treningsmodus» avslutter med en oppsummering (runder og beste tid per bil).</li>
+</ul>
 
-<h3>7. Historikk og CSV</h3>
-<p>Fanen <b>Historikk</b> viser alle løp nyeste først, med vinnertid ved rundebaserte løp. «Eksporter samlet CSV» gir én fil med alle løpene (kolonner: løps-ID, dato, bane, modus, bil, runder, totaltid, beste runde m.m.) klar for Excel/Numbers.</p>
+<h3>7. Etter løpet</h3>
+<p>Vinneren markeres med 🏆 og blå bakgrunn. Beste rundetid vises med rundenummer, f.eks. 12,34 (R5). Rundebaserte løp: bare vinnerbilen oppføres med løpstid. Resultatet lagres automatisk med fortløpende løps-ID, banenavn og klubb.</p>
+<p>Rekorder (beste rundetid per bane og per spor) oppdateres automatisk etter ekte løp, ikke i simulatoren og ikke i treningsmodus.</p>
 
-<h3>8. Live-skjerm på iPad, PC eller smart-TV</h3>
+<h3>8. Historikk og CSV</h3>
+<p>Fanen <b>Historikk</b> viser alle løp nyeste først, med vinnertid ved rundebaserte løp. «Eksporter samlet CSV» gir én fil med alle løpene (kolonner: løps-ID, dato, bane, klubb, modus, bil, runder, totaltid, beste runde m.m.) klar for Excel/Numbers.</p>
+
+<h3>9. Sikkerhetskopi, fletting og klubbbruk</h3>
+<p>All data (løp, baner med foto, førere/biler, rekorder og oppsett) ligger på telefonen som kjører løpene. I fanen <b>Historikk</b>:</p>
+<ul>
+  <li><b>⬇ Sikkerhetskopi (alle data):</b> laster ned alt som én fil. Ta kopi med jevne mellomrom og før telefonbytte.</li>
+  <li><b>⬆ Gjenopprett fra sikkerhetskopi:</b> gir to valg:
+    <ul>
+      <li><b>Flett inn</b> (anbefalt i klubb): nye løp legges til, løp som finnes fra før hoppes over (ingen duplikater), baner/førere/biler slås sammen etter navn, og rekorder samles der raskeste tid vinner. Kan gjentas og kjøres begge veier mellom telefoner.</li>
+      <li><b>Erstatt alt</b>: kopien legger seg helt inn, eksisterende data slettes. Brukes ved flytting til en ny telefon.</li>
+    </ul></li>
+</ul>
+<p><b>Klubb med ulike telefoner:</b> ta sikkerhetskopi på hver telefon etter kvelden og flett inn på klubbtelefonen. Da samles alle løpene og rekordene på ett sted uten duplikater.</p>
+
+<h3>10. Live-skjerm på iPad, PC eller smart-TV</h3>
 <p>Som skjerm kan enhver enhet med moderne nettleser brukes: iPad, PC, nettbrett og smart-TV som kan vise vanlige nettsider. På en smart-TV: åpne appens adresse i TV-ens nettleser og tast delingskoden, eller bruk ?se=KODE-adressen direkte (enklest, slipper tastatur).</p>
 <ol>
   <li>Fanen Løp → «Start deling» → noter koden (f.eks. K7QP).</li>
   <li>På iPad: åpne samme adresse, tast koden i «Se live som skjerm» → «Koble til». Skjermen viser tid, rundetelling og beste runde for alle, live.</li>
   <li>Enklest: legg til hjem-skjermen med ?se=KODE bak adressen, da starter skjermen direkte.</li>
 </ol>
+<p>Skjermen viser også klubbnavnet, passasjelydene, målfanfaren, og i treningsmodus beste rundetid med fører/lag/bil øverst, likt med hovedskjermen. Historikk-knappen på skjermen viser de siste løpene.</p>
 
-<h3>9. Simulatoren</h3>
-<p>«Simulator» tester appen uten kamera: tap på bilknapp eller tastene <b>1–4</b> registrerer runder. Klokken viser gående tid, og beste bilen hittil vises ved siden av med navn, beste rundetid og runder. Slå av simulatoren før ekte kjøring.</p>
+<h3>11. Simulatoren</h3>
+<p>«Simulator» tester appen uten kamera: tap på bilknapp eller tastene <b>1–4</b> registrerer runder. Klokken viser gående tid, og beste bilen hittil vises ved siden av med navn, beste rundetid og runder. I treningsmodus og under nedtelling kan simulatoren også brukes (tastene gir falskstart-varsel under nedtelling). Slå av simulatoren før ekte kjøring, og merk: simulerte løp gir ikke banerekorder.</p>
 
-<h3>10. Telefonens lys</h3>
+<h3>12. Telefonens lys</h3>
 <p>Knappen «💡 Lys på» (vises når kameraet er på) tenner telefonens lommelykt for jevn belysning og færre feilregistreringer. Valget lagres: lyset tenner automatisk neste gang hvis det var på. Styrken kan ikke justeres, kun av/på. Plasser telefonen litt vinklet fra siden.</p>
 
-<h3>11. Justering ved feilregistrering</h3>
+<h3>13. Justering ved feilregistrering</h3>
 <table>
   <tr><td>Runder uten passering</td><td>Øk følsomhetsverdien, eller flytt/mink sonen</td></tr>
   <tr><td>Ingen registrering</td><td>Senk følsomhetsverdien, eller utvid sonen</td></tr>
@@ -928,7 +1017,7 @@ const HELP_HTML = `
   <tr><td>Ujevn belysning</td><td>Telefonens lys eller ekstern lampe mot mållinjen</td></tr>
 </table>
 
-<h3>12. Feilsøking</h3>
+<h3>14. Feilsøking</h3>
 <ul>
   <li><b>Kamera starter ikke:</b> appen må åpnes fra adresse; sjekk Innstillinger → Safari → Kamera.</li>
   <li><b>Resultater/oppsatt forsvant:</b> fra adresse lagres alt permanent på telefonen; i forhåndsvisning lagres ingenting.</li>
@@ -1055,6 +1144,7 @@ function newRace(){
     lapsTarget: mode==="laps" ? amount : null,
     phase: "idle",
     startAt: 0, countdownEnd: 0, endAt: 0,
+    falseStarts: [],
     cars: Array.from({length:n},()=>({ laps:[], lastTrig:-1e9, finished:false, finishTime:null, lastFlash:-1e9 })),
   };
 }
@@ -1084,17 +1174,68 @@ function startRace(){
   r.countdownEnd = now() + cd*1000;
   const overlay = document.getElementById("countdownOverlay");
   overlay.style.display = "flex";
+  // startlys: ved 6 sekunder eller mer 12 prikker i to linjer à 6 (tennes parallelt, én på hver linje per sekund), ellers 3 prikker som før
+  const storStart = cd >= 6;
+  const lightsEl = document.getElementById("countLights");
+  lightsEl.innerHTML = "";
+  const lamps = [];
+  if(storStart){
+    // to rader rett under hverandre, 6 prikker i hver
+    for(let rad=0; rad<2; rad++){
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex; gap:14px; justify-content:center;";
+      for(let li=0; li<6; li++){
+        const s = document.createElement("span");
+        s.style.cssText = "width:42px;height:42px;border-radius:50%;background:#33415c;box-shadow:0 0 10px rgba(0,0,0,.5);";
+        row.appendChild(s);
+        if(lamps[li]) lamps[li].push(s); else lamps[li] = [s];
+      }
+      lightsEl.appendChild(row);
+    }
+  } else {
+    for(let li=0; li<3; li++){
+      const s = document.createElement("span");
+      s.style.cssText = "width:58px;height:58px;border-radius:50%;background:#33415c;box-shadow:0 0 14px rgba(0,0,0,.5);";
+      lightsEl.appendChild(s);
+      lamps[li] = [s];
+    }
+  }
+  document.getElementById("countFalse").style.display = "none";
+  // nullstill GO!-typografien fra forrige løp; nedtellingstallene skal være to prikker breie
+  const prikkBredde = storStart ? 2*42 + 14 : 2*58 + 22; // to prikker + mellomrom
+  const cn = document.getElementById("countNum");
+  cn.textContent = "";
+  cn.style.fontSize = Math.round(prikkBredde / 0.6) + "px"; // sifferbredte ca. 0.6 em
+  cn.style.lineHeight = "1";
+  cn.style.color = "";
   let lastShown = cd+1;
   (function cdLoop(){
     if(r.phase!=="countdown"){ overlay.style.display="none"; return; }
     const remain = r.countdownEnd - now();
     const disp = Math.ceil(remain/1000);
-    if(disp !== lastShown && disp > 0){ lastShown = disp; document.getElementById("countNum").textContent = disp; beep(660,0.12,0.35); }
+    if(disp !== lastShown && disp > 0){ lastShown = disp; document.getElementById("countNum").textContent = disp; beep(660,0.12,0.35);
+      // to linjer: én prikk på hver linje per sekund; 3 prikker: de siste 3 sekundene
+      const lit = storStart ? Math.min(6, cd - disp + 1) : Math.min(3, Math.max(0, 4 - disp));
+      lamps.forEach((par,li)=>{ par.forEach(s=>{ s.style.background = li < lit ? "#dc2626" : "#33415c"; }); });
+    }
     if(remain <= 0){
-      overlay.style.display = "none";
       r.phase = "running";
       r.startAt = now();
       startSignal();
+      // GO! i bokstaver som fyller hele skjermen (erstatter de grønne prikkene)
+      lightsEl.innerHTML = "";
+      cn.textContent = "GO!";
+      cn.style.fontSize = "38vw";
+      cn.style.lineHeight = "1";
+      cn.style.color = "#22c55e";
+      // kort hvit flash bak GO! (og lommelykten blinker én gang hvis den ikke er i bruk)
+      overlay.style.background = "rgba(255,255,255,.94)";
+      if(state.camRunning && !state.torchOn) blinkTorch(1);
+      setTimeout(()=>{ overlay.style.background = "rgba(0,0,0,.85)"; }, 130);
+      setTimeout(()=>{
+        overlay.style.display = "none";
+        cn.textContent = ""; cn.style.fontSize = ""; cn.style.color = ""; cn.style.lineHeight = "";
+      }, 900);
       r.cars.forEach(c=>c.lastTrig = r.startAt);
       tickLoop();
       broadcastState(true);
@@ -1109,6 +1250,7 @@ function startRace(){
 
 function raceInfoText(){
   const r = state.race; if(!r) return "";
+  if(r.mode==="train") return `Treningsmodus · ${r.names.length} biler · juster følsomhet og soner i Oppsett mens den står på` + (r.bane ? ` · ${r.bane}` : "");
   return r.mode==="time"
     ? `Tidsbasert: ${r.amount} min · ${r.names.length} biler` + (r.bane ? ` · ${r.bane}` : "")
     : `Rundebasert: ${r.lapsTarget} runder · ${r.names.length} biler` + (r.bane ? ` · ${r.bane}` : "");
@@ -1136,8 +1278,21 @@ function tickLoop(){  const r = state.race;
   requestAnimationFrame(tickLoop);
 }
 
+// bil som krysser sonen før start: falskstart-varsel
+function falseStart(laneIdx){
+  const r = state.race;
+  if(!r || r.phase!=="countdown") return;
+  if(r.falseStarts[laneIdx]) return; // ett varsel per bil er nok
+  r.falseStarts[laneIdx] = true;
+  beep(160, 0.6, 0.5, "sawtooth");
+  const el = document.getElementById("countFalse");
+  if(el){ el.style.display = "block"; el.textContent = "⚠️ FALSK START: " + (r.names[laneIdx] || ("Spor " + (laneIdx+1))); }
+  msg("⚠️ Falsk start: " + (r.names[laneIdx] || ("Spor " + (laneIdx+1))) + " passerte mållinjen før grønt lys.", "err");
+}
+
 function registerLap(laneIdx){
   const r = state.race;
+  if(r && r.phase==="countdown"){ falseStart(laneIdx); return; }
   const t = now();
   const car = r.cars[laneIdx];
   if(t - car.lastTrig < r.minLap) return;
@@ -1157,6 +1312,8 @@ function registerLap(laneIdx){
 
 function finishRace(){  const r = state.race;
   if(!r || r.phase!=="running") return;
+  // i treningsmodus betyr «Mål nå» at treningen avsluttes (ikke noe lagret løp)
+  if(r.mode==="train"){ endTraining(); return; }
   // hvis kameralyset ikke er i bruk, blink lommelykten 4 ganger som målsignal
   if(state.camRunning && !state.torchOn) blinkTorch(4);
   r.phase = "finished";
@@ -1190,6 +1347,77 @@ function abortRace(){
     if(sc){ sc.textContent = "00:00.0"; sc.style.color = "#9fb3d1"; }
     msg("Løpet ble avbrutt.");
   }
+  const bt = document.getElementById("btnTrain");
+  if(bt) bt.textContent = "🏋 Treningsmodus";
+  const br = document.getElementById("btnTrainReset");
+  if(br) br.style.display = "none";
+}
+
+// ---------- Treningsmodus: fri kjøring uten løp, for å justere soner og følsomhet ----------
+function toggleTraining(){
+  const r = state.race;
+  if(r && r.mode==="train" && r.phase==="running"){ endTraining(); return; }
+  startTraining();
+}
+function startTraining(){
+  if(state.race && state.race.phase==="countdown"){ msg("Vent til nedtellingen er ferdig.", "err"); return; }
+  if(state.race && state.race.phase==="running" && state.race.mode!=="train"){ msg("Et løp pågår. Avslutt det først.", "err"); return; }
+  if(!state.camRunning && !state.sim){ msg("Slå på kamera eller aktiver simulator først (fanen Oppsett).", "err"); showTab("setup"); return; }
+  const zonesOk = state.sim || state.zones.every(z=>z && z.w>0.01 && z.h>0.01);
+  if(!zonesOk){ msg("Tegn sone for hver bil i Oppsett-fanen først.", "err"); showTab("setup"); return; }
+  const n = state.laneCount;
+  const names = [];
+  const bib = loadBib();
+  const meta = [];
+  for(let i=0;i<n;i++){
+    names.push(document.getElementById("carName"+i).value || ("Bil "+(i+1)));
+    const fo = (document.getElementById("laneForer"+i) || {}).value || "";
+    const bil = (document.getElementById("laneBil"+i) || {}).value || "";
+    const lag = (bib.forere.find(f=>f.navn===fo) || {}).lag || "";
+    meta.push({ forer:fo, lag, bil });
+  }
+  state.race = {
+    mode:"train", amount:0, minLap:(+document.getElementById("minLap").value || 2)*1000,
+    names, meta, bane:(document.getElementById("baneName").value||"").trim(),
+    durationMs:null, lapsTarget:null, phase:"running",
+    startAt:now(), countdownEnd:0, endAt:0, falseStarts:[],
+    cars: Array.from({length:n},()=>({ laps:[], lastTrig:-1e9, finished:false, finishTime:null, lastFlash:-1e9 })),
+  };
+  document.getElementById("btnTrain").textContent = "⏹ Stopp treningsmodus";
+  document.getElementById("btnTrainReset").style.display = "";
+  document.getElementById("btnStart").disabled = true;
+  document.getElementById("raceInfo").textContent = raceInfoText();
+  renderLanes();
+  prevFrame = null;
+  tickLoop();
+  broadcastState(true);
+  msg("Treningsmodus på: kjør bilene og juster følsomheten og sonene i Oppsett-fanen mens de passerer.", "ok");
+}
+function endTraining(){
+  const r = state.race;
+  if(!r || r.mode!=="train") return;
+  r.phase = "finished"; r.endAt = now();
+  const deler = r.cars.map((c,i)=>({ navn:r.names[i], best:bestLapOf(c.laps), count:c.laps.length }));
+  state.race = null;
+  document.getElementById("btnTrain").textContent = "🏋 Treningsmodus";
+  document.getElementById("btnTrainReset").style.display = "none";
+  document.getElementById("btnStart").disabled = false;
+  document.getElementById("raceClock").textContent = "00:00.0";
+  document.getElementById("raceInfo").textContent = "Ingen løp startet";
+  const sc = document.getElementById("simClock"); if(sc){ sc.textContent = "00:00.0"; sc.style.color = "#9fb3d1"; }
+  renderLanes();
+  broadcastState(true);
+  const linjer = deler.map(d=>`<b>${d.navn}</b>: ${d.count} runder${d.best!==null?", beste "+fmtLap(d.best):" (ingen runder)"}`).join(" · ");
+  msg("Treningsmodus avsluttet. " + linjer, "ok");
+}
+// nullstill rundelisten mens treningen pågår (beste tid starter på nytt)
+function resetTraining(){
+  const r = state.race;
+  if(!r || r.mode!=="train" || r.phase!=="running"){ msg("Treningsmodus er ikke aktiv.", "err"); return; }
+  r.cars.forEach(c=>{ c.laps = []; c.lastTrig = now(); c.lastFlash = -1e9; });
+  renderLanes();
+  broadcastState(true);
+  msg("Rundene er nullstilt. Treningen fortsetter.", "ok");
 }
 
 function bestLapOf(laps){ return lapTimes(laps).length ? Math.min(...lapTimes(laps)) : null; }
@@ -1248,7 +1476,26 @@ function renderLanes(){
       simBar._raceKey = "";
     }
   }
-  el.innerHTML = order.map(i=>{
+  // treningsmodus: beste rundetid hittil, med fører/lag og bil, øverst på skjermen (oppdateres live)
+  let trainTop = "";
+  if(r.mode==="train"){
+    let bi = -1, bv = Infinity;
+    r.cars.forEach((c,i)=>{ const d = lapTimes(c.laps); if(d.length){ const m = Math.min(...d); if(m < bv){ bv = m; bi = i; } } });
+    const m = bi >= 0 ? (r.meta && r.meta[bi]) : null;
+    const hvem = m && (m.forer || m.bil)
+      ? `${m.forer || ""}${m.lag ? " (" + m.lag + ")" : ""}${m.bil ? " · " + m.bil : ""}`
+      : (bi >= 0 ? r.names[bi] : "");
+    trainTop = bi >= 0
+      ? `<div class="card" style="border:1px solid ${LANE_COLORS[bi]}; background:#111722;">
+          <div class="row" style="justify-content:space-between;">
+            <div><span style="color:${LANE_COLORS[bi]};">●</span> <b>Beste rundetid i treningen</b>
+              <div style="font-size:.85rem; color:#c7d2e4; margin-top:2px;">${esc(hvem)}</div></div>
+            <div class="big" style="color:#fbbf24;">${fmtLap(bv)}</div>
+          </div>
+        </div>`
+      : `<div class="card" style="background:#111722;"><span class="info">Beste rundetid vises her så snart noen har fullført en runde.</span></div>`;
+  }
+  el.innerHTML = trainTop + order.map(i=>{
     const c = r.cars[i];
     const isWinner = i===winnerIdx;
     const d = durations[i];
@@ -1290,6 +1537,7 @@ function snapshotResult(r, total){
     id: nextRaceId(),
     date: new Date().toISOString(),
     bane: r.bane || "",
+    club: state.club || "",
     mode: r.mode, amount: r.amount,
     totalMs: Math.round(total),
     cars: r.names.map((n,i)=>({
@@ -1330,7 +1578,7 @@ function renderResultSummary(){
   const gb = Math.min(...res.cars.map(c=>{ const d=lapTimes(c.laps); return d.length?Math.min(...d):Infinity; }));
   el.innerHTML = `<h2 style="margin-top:0;">Sluttresultat · Løp #${res.id || "-"}</h2>
     <p><b>🏆 Vinner: ${winner.name}</b> med ${winner.laps.length} runder på ${fmtTime(winner.totalMs)}</p>
-    <p class="info">Løp #${res.id || "-"} · Dato: ${new Date(res.date).toLocaleString("nb-NO")}${res.bane ? " · Bane: " + res.bane : ""}</p>
+    <p class="info">Løp #${res.id || "-"} · Dato: ${new Date(res.date).toLocaleString("nb-NO")}${res.bane ? " · Bane: " + res.bane : ""}${res.club ? " · " + res.club : ""}</p>
     <table><tr><th>Plass</th><th>Bil</th><th>Runder</th><th>Beste rundetid</th><th>Totaltid</th></tr>${
     placementOrder(res, res.cars).map((c,pi)=>{ const d=lapTimes(c.laps); const b=d.length?Math.min(...d):null; const bi=b!==null?d.indexOf(b):null;
       const isWinner = c===winner;
@@ -1626,9 +1874,10 @@ function clearHistory(){
 function exportCSV(){
   const hist = loadHistory();
   if(!hist.length){ msg("Ingen løp å eksportere.", "err"); return; }
-  const rows = [["Løps-ID","Dato","Bane","Løpsmodus","Mengde","Plass","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Beste runde nr","Rundetider (sek), * = beste runde"]];
+  const rows = [["Løps-ID","Dato","Bane","Klubb","Løpsmodus","Mengde","Plass","Bil","Runder","Totaltid (sek)","Beste rundetid (sek)","Beste runde nr","Rundetider (sek), * = beste runde"]];
   hist.forEach(r=>{
     const bane = r.bane || "";
+    const club = r.club || "";
     // vinner i rundebaserte løp: flest runder, kortest totaltid
     // radene sorteres etter plassering: flest runder, deretter kortest totaltid
     const ranked = placementOrder(r, r.cars);;
@@ -1643,6 +1892,7 @@ function exportCSV(){
         r.id || "",
         new Date(r.date).toLocaleString("nb-NO"),
         bane,
+        club,
         r.mode==="time"?"Tid":"Runder",
         r.mode==="time"? r.amount+" min" : r.amount+" runder",
         (pi+1) + ". plass",
@@ -1662,6 +1912,115 @@ function exportCSV(){
   a.download = "bilbane_resultater.csv";
   document.body.appendChild(a); a.click(); a.remove();
   msg("CSV-fil generert.", "ok");
+}
+
+// ---------- Sikkerhetskopi: eksport og gjenopprett av alle data ----------
+function exportAllData(){
+  let setup = null;
+  try{ setup = JSON.parse(localStorage.getItem(SETUP_KEY)) || null; }catch(e){}
+  if(!setup) setup = state.savedSetup || null;
+  const data = {
+    app: "bilbane-timer", versjon: APP_VERSION, dato: new Date().toISOString(),
+    history: loadHistory(), baner: loadBaner(), bibliotek: loadBib(), rekorder: loadRecs(),
+    klubbnavn: state.club || "",
+    setup
+  };
+  const blob = new Blob([JSON.stringify(data)], { type:"application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "bilbane-sikkerhetskopi-" + new Date().toISOString().slice(0,10) + ".json";
+  document.body.appendChild(a); a.click(); a.remove();
+  msg("Sikkerhetskopi lastet ned (" + data.history.length + " løp, " + data.baner.length + " baner). Oppbevar den et trygt sted.", "ok");
+}
+// flett sikkerhetskopi inn i eksisterende data: løp etter ID (ingen duplikater),
+// baner/førere/biler etter navn, rekorder der beste tid vinner
+function flettData(d){
+  // løp: hopp over dem som finnes fra før (samme ID og tidspunkt)
+  const hist = loadHistory();
+  const finnes = new Set(hist.map(h=>String(h.id||"")+"|"+String(h.date||"")));
+  let nyeLop = 0, dupLop = 0;
+  (d.history||[]).forEach(r=>{
+    const key = String(r.id||"")+"|"+String(r.date||"");
+    if(finnes.has(key)){ dupLop++; return; }
+    hist.push(r); finnes.add(key); nyeLop++;
+  });
+  hist.sort((a,b)=> new Date(a.date) - new Date(b.date));
+  persistHistory(hist);
+  // baner: etter navn; foto tas fra kopien hvis den lokale mangler det
+  const baner = loadBaner();
+  let nyeBaner = 0;
+  (d.baner||[]).forEach(k=>{
+    const t = baner.find(x=>x.navn===k.navn);
+    if(!t){ baner.push(k); nyeBaner++; }
+    else if(!t.foto && k.foto){ t.foto = k.foto; }
+  });
+  baner.sort((a,c)=>a.navn.localeCompare(c.navn,"nb"));
+  saveBaner(baner);
+  // førere og biler: etter navn
+  const bib = loadBib();
+  let nyeForere = 0, nyeBiler = 0;
+  ((d.bibliotek && d.bibliotek.forere) || []).forEach(f=>{
+    if(!bib.forere.some(x=>x.navn.toLowerCase()===String(f.navn).toLowerCase())){ bib.forere.push(f); nyeForere++; }
+  });
+  ((d.bibliotek && d.bibliotek.biler) || []).forEach(b=>{
+    if(!bib.biler.some(x=>String(x).toLowerCase()===String(b).toLowerCase())){ bib.biler.push(b); nyeBiler++; }
+  });
+  bib.forere.sort((a,c)=>a.navn.localeCompare(c.navn,"nb"));
+  bib.biler.sort((a,c)=>String(a).localeCompare(String(c),"nb"));
+  saveBib(bib);
+  // rekorder: raskeste tid vinner per bane og per spor
+  const recs = loadRecs();
+  let rekordOpp = 0;
+  Object.keys(d.rekorder || {}).forEach(bane=>{
+    const inn = d.rekorder[bane];
+    const lok = recs[bane] || (recs[bane] = {banerekord:null, spor:{}});
+    if(inn.banerekord && (!lok.banerekord || inn.banerekord.ms < lok.banerekord.ms)){ lok.banerekord = inn.banerekord; rekordOpp++; }
+    Object.keys(inn.spor || {}).forEach(sp=>{
+      const innS = inn.spor[sp], lokS = lok.spor[sp];
+      if(!lokS){ lok.spor[sp] = innS; rekordOpp++; }
+      else if(innS && innS.ms < lokS.ms){ lok.spor[sp] = innS; rekordOpp++; }
+    });
+  });
+  saveRecs(recs);
+  return { nyeLop, dupLop, nyeBaner, nyeForere, nyeBiler, rekordOpp };
+}
+
+function importAllData(inp){
+  const f = inp.files && inp.files[0]; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    try{
+      const d = JSON.parse(rd.result);
+      if(!d || d.app!=="bilbane-timer") throw new Error("fila er ikke en sikkerhetskopi fra denne appen");
+      const datoTxt = d.dato ? new Date(d.dato).toLocaleString("nb-NO") : "?";
+      const antLop = Array.isArray(d.history) ? d.history.length : 0;
+      const antBaner = Array.isArray(d.baner) ? d.baner.length : 0;
+      // først: fletteforslag med forhåndsvisning (OK = flett)
+      if(confirm("Sikkerhetskopi datert " + datoTxt + " med " + antLop + " løp og " + antBaner + " baner.\n\nOK = FLETT INN (nye løp legges til, løp som finnes fra før hoppes over, beste rekord vinner).\nAvbryt = du får spørsmål om å erstatte i stedet.")){
+        const r = flettData(d);
+        renderBaneUI(); renderBib(); renderCarNames(); renderRecords(); renderHistory();
+        state.result = null; renderResultSummary();
+        msg("Flettet inn: " + r.nyeLop + " nye løp" + (r.dupLop ? " (" + r.dupLop + " hoppet over som duplikater)" : "") +
+          ", " + r.nyeBaner + " nye baner, " + r.nyeForere + " nye førere, " + r.nyeBiler + " nye biler" +
+          (r.rekordOpp ? ", " + r.rekordOpp + " rekord(er) forbedret" : "") + ".", "ok");
+      } else if(confirm("Erstatte ALLE data på denne telefonen med sikkerhetskopien?\nEksisterende historikk, baner, bibliotek og rekorder slettes.")){
+        if(Array.isArray(d.history)) persistHistory(d.history);
+        if(Array.isArray(d.baner)) saveBaner(d.baner);
+        if(d.bibliotek && typeof d.bibliotek === "object") saveBib(d.bibliotek);
+        if(d.rekorder && typeof d.rekorder === "object") saveRecs(d.rekorder);
+        if(d.setup && typeof d.setup === "object"){
+          state.savedSetup = d.setup;
+          try{ localStorage.setItem(SETUP_KEY, JSON.stringify(d.setup)); }catch(e){}
+          loadSetup();
+        }
+        renderBaneUI(); renderBib(); renderCarNames(); renderRecords(); renderHistory();
+        state.result = null; renderResultSummary();
+        msg("Sikkerhetskopien er gjenopprettet: " + antLop + " løp og " + antBaner + " baner er på plass.", "ok");
+      }
+    }catch(e){ msg("Kunne ikke gjenopprette: " + e.message, "err"); }
+    inp.value = "";
+  };
+  rd.readAsText(f);
 }
 
 // ---------- Faner ----------
@@ -1737,6 +2096,8 @@ function broadcastPayload(){
   return {
     type:"race", phase:r.phase,
     mode:r.mode, amount:r.amount,
+    meta: r.meta || null,
+    club: state.club || "",
     elapsedMs: r.phase==="running" ? now()-r.startAt : (r.phase==="finished" ? r.endAt - r.startAt : 0),
     names: r.names,
     sortLead: state.sortLead === true,
@@ -1833,15 +2194,35 @@ function renderSpectator(d){
   specLastPhase = d.phase;
   specLastCounts = d.cars.map(c=>c.count);
   document.getElementById("specClock").textContent = d.phase==="running" ? fmtTime(d.elapsedMs) : (d.phase==="finished" ? fmtTime(d.elapsedMs) + " 🏁" : fmtTime(0));
-  document.getElementById("specInfo").textContent =
-    d.phase==="running" ? (d.mode==="time" ? `Tidsbasert: ${d.amount} min` : `Rundebasert: ${d.amount} runder`)
-    : d.phase==="finished" ? "Løpet er ferdig 🏁" : "Venter på løpsstart...";
+  const clubTxt = d.club ? d.club + " · " : "";
+  document.getElementById("specInfo").textContent = clubTxt +
+    (d.phase==="running" ? (d.mode==="train" ? "Treningsmodus" : (d.mode==="time" ? `Tidsbasert: ${d.amount} min` : `Rundebasert: ${d.amount} runder`))
+    : d.phase==="finished" ? "Løpet er ferdig 🏁" : "Venter på løpsstart...");
   const gb = Math.min(...d.cars.map(c=>c.durations.length?Math.min(...c.durations):Infinity));
   // ledende bil øverst også på skjermen (føler tidtakingens valg)
   let specOrder = d.cars.map((c,i)=>i);
   if(d.sortLead) specOrder.sort((a,b)=> (d.cars[b].count - d.cars[a].count) ||
     (d.cars[a].durations.reduce((x,y)=>x+y,0) - d.cars[b].durations.reduce((x,y)=>x+y,0)));
-  document.getElementById("specLanes").innerHTML = specOrder.map(i=>{
+  // treningsmodus: beste rundetid med fører/lag og bil øverst, oppdateres live
+  let trainTop = "";
+  if(d.mode==="train"){
+    let bi = -1, bv = Infinity;
+    d.cars.forEach((c,i)=>{ if(c.durations.length){ const m = Math.min(...c.durations); if(m < bv){ bv = m; bi = i; } } });
+    const m = bi >= 0 ? (d.meta && d.meta[bi]) : null;
+    const hvem = m && (m.forer || m.bil)
+      ? `${m.forer || ""}${m.lag ? " (" + m.lag + ")" : ""}${m.bil ? " · " + m.bil : ""}`
+      : (bi >= 0 ? d.names[bi] : "");
+    if(bi >= 0){
+      trainTop = `<div class="card" style="border:1px solid ${LANE_COLORS[bi%LANE_COLORS.length]}; background:#111722;">
+        <div class="row" style="justify-content:space-between;">
+          <div><span style="color:${LANE_COLORS[bi%LANE_COLORS.length]};">●</span> <b>Beste rundetid i treningen</b>
+            <div style="font-size:.85rem; color:#c7d2e4; margin-top:2px;">${esc(hvem)}</div></div>
+          <div class="big" style="color:#fbbf24;">${fmtLap(bv)}</div>
+        </div>
+      </div>`;
+    }
+  }
+  document.getElementById("specLanes").innerHTML = trainTop + specOrder.map(i=>{
     const c = d.cars[i];
     const best = c.durations.length ? Math.min(...c.durations) : null;
     const isWinner = i===d.winnerIdx;
