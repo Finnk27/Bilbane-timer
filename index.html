@@ -945,6 +945,9 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.62", date:"25.12.2026", items:[
+    "«Slett all historikk» spør nå om banerekordene også skal slettes: først bekreftelse for løpene, deretter et eget valg for rekordene (med antall baner som har rekorder). Svarene kan velges uavhengig, slik at rekordene kan beholdes når historikken tømmes"
+  ]},
   { v:"v1.61", date:"25.12.2026", items:[
     "Ny knapp «🧪 Test soner» i Oppsett-fanen: live bevegelsesmåler per spor med følsomhetsterskelen markert, grønn blink og rundelyd ved passering, og antall registrerte passeringer per spor – alt uten å starte løp, og ingenting lagres i historikken",
     "Følsomhetsglideren kan dras mens testen pågår, slik at du ser umiddelbart om triggingen blir stabil; minimumstid mellom runder gjelder også i testen",
@@ -1181,7 +1184,7 @@ const HELP_HTML = `
 <p>Rekorder (beste rundetid per bane og per spor) oppdateres automatisk etter ekte løp, ikke i simulatoren og ikke i treningsmodus.</p>
 
 <h3>8. Historikk og CSV</h3>
-<p>Fanen <b>Historikk</b> viser alle løp nyeste først, med vinnertid ved rundebaserte løp. «Eksporter samlet CSV» gir én fil med alle løpene (kolonner: løps-ID, dato, bane, klubb, modus, bil, runder, totaltid, beste runde m.m.) klar for Excel/Numbers.</p>
+<p>Fanen <b>Historikk</b> viser alle løp nyeste først, med vinnertid ved rundebaserte løp. «Eksporter samlet CSV» gir én fil med alle løpene (kolonner: løps-ID, dato, bane, klubb, modus, bil, runder, totaltid, beste runde m.m.) klar for Excel/Numbers. «Slett all historikk» fjerner alle løpene etter bekreftelse, og spør deretter om banerekordene også skal slettes.</p>
 
 <h3>9. Sikkerhetskopi, fletting og klubbbruk</h3>
 <p>All data (løp, baner med foto, førere/biler, rekorder og oppsett) ligger på telefonen som kjører løpene. I fanen <b>Historikk</b>:</p>
@@ -2328,7 +2331,15 @@ function deleteRace(i){
   broadcastHistory();
 }
 function clearHistory(){
-  if(confirm("Slette ALL historikk?")){ memHistory=[]; localStorage.removeItem(LS_KEY); renderHistory(); broadcastHistory(); }
+  if(!confirm("Slette ALL historikk?")) return;
+  memHistory=[]; localStorage.removeItem(LS_KEY); renderHistory(); broadcastHistory();
+  const antall = Object.keys(loadRecs()||{}).length;
+  if(antall && confirm("Slette alle banerekorder (" + antall + " bane" + (antall>1?"r":"") + ") også?")){
+    memRecs = {}; saveRecs({}); renderRecords();
+    msg("All historikk og alle banerekorder er slettet.", "ok");
+  } else {
+    msg("All historikk er slettet." + (antall ? " Banerekordene ligger igjen." : ""), "ok");
+  }
 }
 
 function exportCSV(){
