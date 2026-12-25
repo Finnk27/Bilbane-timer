@@ -21,6 +21,13 @@
   button.active { outline:2px solid #2563eb; }
   button:disabled { opacity:.4; }
   input, select { background:#1a2230; color:#fff; border:1px solid #33415c; border-radius:8px; padding:10px; font-size:1rem; }
+  /* resultatprotokoll: skjult på skjermen, synlig ved utskrift */
+  #printSheet { display:none; }
+  @media print {
+    body { background:#fff !important; color:#111 !important; padding:0 !important; }
+    .tabs, #viewSetup, #viewRace, #viewResults, #viewHistory, #viewSpectator, #helpView, video, canvas, button, input, select { display:none !important; }
+    #printSheet { display:block !important; }
+  }
   input[type=number] { width:110px; }
   label { display:block; margin:8px 0 2px; color:#9fb3d1; font-size:.85rem; }
   .card { background:#161c28; border:1px solid #263043; border-radius:14px; padding:14px; margin-bottom:12px; }
@@ -246,6 +253,8 @@
     <h2 style="margin-top:0;">Samlet resultatfil</h2>
     <p class="info" id="autoSaveStatus"></p>
     <div class="row">
+      <button class="primary" onclick="visResultatProtokoll()">🖨 Resultatprotokoll (PDF)</button>
+      <button onclick="delResultat()">📤 Del resultat</button>
       <button class="danger" onclick="deleteCurrentResult()">Slett dette løpet</button>
       <button onclick="showTab('history')">Vis historikk</button>
     </div>
@@ -319,6 +328,8 @@
   <button style="margin-top:14px;" onclick="openHelp()">📖 Bruksanvisning</button>
   <div id="specHistory" style="display:none; margin-top:10px;"></div>
 </div>
+
+<div id="printSheet"></div>
 
 <div id="fotoView" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.92); z-index:60; align-items:center; justify-content:center; flex-direction:column; padding:20px;" onclick="if(event.target===this) closeFotoView()">
   <img id="fotoViewImg" alt="Banefoto" style="max-width:95vw; max-height:70vh; border-radius:12px;" />
@@ -858,6 +869,11 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.60", date:"25.12.2026", items:[
+    "Ny knapp «🖨 Resultatprotokoll (PDF)» i Resultat-fanen: åpner utskriftsvisning med offisielt oppsett (klubbnavn/logo, bane, dato, resultatliste, banerekorder per spor med ★ på den aller beste, og signaturfelt) – velg «Lagre som PDF» i utskriftsdialogen",
+    "Ny knapp «📤 Del resultat» i Resultat-fanen: genererer et formatert resultatbilde med klubbnavn, vinner, resultatliste og banerekorder, og deler det via Del-menyen (Messenger, sosiale medier) eller laster det ned som bilde",
+    "Banerekorder per spor inngår nå i protokoll og delingsbilde: beste enkelt-runde per spor på banen, med den aller beste tiden ekstra uthevet (★ BANEREKORD)"
+  ]},
   { v:"v1.59", date:"25.12.2026", items:[
     "Tidsbaserte løp: referansebilen i hvert rundetall (også under vinnerens) viser nå sin egen løpstid, slik at tidsdifferansen for bilene bak i samme rundetall gir mening"
   ]},
@@ -1078,6 +1094,8 @@ const HELP_HTML = `
 
 <h3>7. Etter løpet</h3>
 <p>Vinneren markeres med 🏆 og blå bakgrunn. Beste rundetid vises med rundenummer, f.eks. 12,34 (R5). Rundebaserte løp: bare vinnerbilen oppføres med løpstid. Tidsbaserte løp: første bil i hvert rundetall viser sin egen løpstid, og biler med likt rundetall bak denne viser tidsdifferansen (f.eks. «+3,4 s»); biler som ikke kom i mål viser «DNF»; spor uten registrerte runder sløyfes fra listen. Resultatet lagres automatisk med fortløpende løps-ID, banenavn og klubb.</p>
+<p><b>🖨 Resultatprotokoll (PDF):</b> lager en offisielt utseende protokoll med klubbnavn og logo, bane, dato, resultatliste, banerekorder per spor (aller beste markert med ★ BANEREKORD) og signaturfelt for tidsvakt og banemester. Velg «Lagre som PDF» i utskriftsdialogen for å få den som PDF-fil.</p>
+<p><b>📤 Del resultat:</b> lager et formatert bilde av resultatet med klubbnavn, vinner, liste og banerekorder, og åpner Del-menyen (Messenger, sosiale medier). Støttes ikke deling av bilde, lastes bildet ned til telefonen i stedet.</p>
 <p>Rekorder (beste rundetid per bane og per spor) oppdateres automatisk etter ekte løp, ikke i simulatoren og ikke i treningsmodus.</p>
 
 <h3>8. Historikk og CSV</h3>
@@ -1744,28 +1762,200 @@ function renderResultSummary(){
       <div class="msg">Ingen spor registrerte runder i dette løpet – ingen resultatliste.</div>`;
     return;
   }
-  const winner = placementOrder(res, res.cars)[0];
-  const gb = Math.min(...res.cars.map(c=>{ const d=lapTimes(c.laps); return d.length?Math.min(...d):Infinity; }));
-  let timeRef = { laps:-1, t:0 }; // referansebil for tidsdifferanse innenfor hvert rundetall (tidsbaserte løp)
+  const rader = byggResultatRader(res);
+  const winner = rader.length ? rader[0].c : null;
   el.innerHTML = `<h2 style="margin-top:0;">Sluttresultat · Løp #${res.id || "-"}</h2>
     <p><b>🏆 Vinner: ${winner.name}</b> med ${winner.laps.length} runder${winner.totalMs!=null ? " på " + fmtTime(winner.totalMs) : ""}</p>
     <p class="info">Løp #${res.id || "-"} · Dato: ${new Date(res.date).toLocaleString("nb-NO")}${res.bane ? " · Bane: " + res.bane : ""}${res.club ? " · " + res.club : ""}</p>
     <table><tr><th>Plass</th><th>Bil</th><th>Runder</th><th>Beste rundetid</th><th>Løpstid</th></tr>${
-    placementOrder(res, res.cars).map((c,pi)=>{ const d=lapTimes(c.laps); const b=d.length?Math.min(...d):null; const bi=b!==null?d.indexOf(b):null;
-      const isWinner = c===winner;
-      // løpstid-kolonne: tidsbasert = referansebilen i hvert rundetall viser egen løpstid,
-      // øvrige biler i rundetallet viser +differanse mot referansen
-      let totalCell;
-      if(res.mode==="time"){
-        if(c.totalMs==null) totalCell = "DNF";
-        else if(c.laps.length !== timeRef.laps){ timeRef = { laps:c.laps.length, t:c.totalMs }; totalCell = fmtTime(c.totalMs); }
-        else{ const diff = c.totalMs - timeRef.t; totalCell = diff>0 ? "+" + (diff/1000).toFixed(1).replace(".", ",") + " s" : fmtTime(c.totalMs); }
-      }
-      else totalCell = res.mode==="laps" ? (isWinner ? fmtTime(c.totalMs) : "") : fmtTime(c.totalMs);
-      // rundebaserte løp: totaltid på fullførte runder i parentes etter rundetallet (ikke for vinneren)
-      const lapsCell = (res.mode==="laps" && !isWinner && c.laps.length) ? `${c.laps.length} (${fmtTime(lapSumMs(c))})` : `${c.laps.length}`;
-      return `<tr${isWinner?' style="background:rgba(37,99,235,.25); font-weight:700;"':''}><td>${pi+1}.</td><td>${c.name}${isWinner?" 🏆":""}</td><td>${lapsCell}</td><td class="${b!==null&&b===gb?'best':''}">${b!==null?fmtLap(b):"-"}${b!==null?` (R${bi+1})`:""}${b!==null&&b===gb?" 🏆":""}</td><td>${totalCell}</td></tr>`;
-    }).join("")}</table>`;
+    rader.map((rd,pi)=>`<tr${rd.isWinner?' style="background:rgba(37,99,235,.25); font-weight:700;"':''}><td>${pi+1}.</td><td>${rd.c.name}${rd.isWinner?" 🏆":""}</td><td>${rd.lapsCell}</td><td class="${rd.isGlobalBest?'best':''}">${rd.best!==null?fmtLap(rd.best):"-"}${rd.best!==null?` (R${rd.bestIdx+1})`:""}${rd.isGlobalBest?" 🏆":""}</td><td>${rd.totalCell}</td></tr>`).join("")}</table>`;
+}
+
+// felles radbygger for resultattabell, protokoll og deling:
+// plassering, runder, beste rundetid og løpstid etter samme regler i alle visninger
+function byggResultatRader(res){
+  const ranked = placementOrder(res, res.cars);
+  const gb = Math.min(...res.cars.map(c=>{ const d=lapTimes(c.laps); return d.length?Math.min(...d):Infinity; }));
+  let timeRef = { laps:-1, t:0 }; // referansebil for tidsdifferanse innenfor hvert rundetall (tidsbaserte løp)
+  return ranked.map(c=>{
+    const d = lapTimes(c.laps); const b = d.length?Math.min(...d):null; const bi = b!==null?d.indexOf(b):null;
+    const isWinner = ranked.length && c===ranked[0];
+    // løpstid: tidsbasert = referansebilen i hvert rundetall viser egen løpstid, øvrige viser +differanse
+    let totalCell;
+    if(res.mode==="time"){
+      if(c.totalMs==null) totalCell = "DNF";
+      else if(c.laps.length !== timeRef.laps){ timeRef = { laps:c.laps.length, t:c.totalMs }; totalCell = fmtTime(c.totalMs); }
+      else{ const diff = c.totalMs - timeRef.t; totalCell = diff>0 ? "+" + (diff/1000).toFixed(1).replace(".", ",") + " s" : fmtTime(c.totalMs); }
+    }
+    else totalCell = res.mode==="laps" ? (isWinner ? fmtTime(c.totalMs) : "") : fmtTime(c.totalMs);
+    // rundebaserte løp: totaltid på fullførte runder i parentes etter rundetallet (ikke for vinneren)
+    const lapsCell = (res.mode==="laps" && !isWinner && c.laps.length) ? `${c.laps.length} (${fmtTime(lapSumMs(c))})` : `${c.laps.length}`;
+    return { c, isWinner, lapsCell, best:b, bestIdx:bi, isGlobalBest:b!==null&&b===gb, totalCell };
+  });
+}
+
+// banerekorder for løpets bane: beste enkelt-runde per spor, aller beste uthevet (★)
+function rekordTekst(res){
+  if(!res || !res.bane) return null;
+  const tr = (loadRecs()||{})[res.bane];
+  if(!tr) return null;
+  const b = tr.banerekord;
+  const spor = Object.keys(tr.spor).sort((x,y)=>x-y).map(k=>{
+    const s = tr.spor[k];
+    const erBest = b && s.ms===b.ms && s.forer===b.forer;
+    return { spor:+k+1, ms:s.ms, forer:s.forer, erBest:!!erBest, erBanerekord:!!erBest };
+  });
+  return { banerekord:b, spor };
+}
+
+// HTML-blokken med banerekorder for protokollen: beste enkelt-runde per spor, aller beste uthevet
+function rekordSeksjonHTML(res){
+  const rk = rekordTekst(res);
+  if(!rk) return "";
+  const sporHtml = rk.spor.map(s=>
+    `<div style="${s.erBanerekord?"font-weight:700;":""}">Spor ${s.spor}: ${fmtLap(s.ms)} · ${esc(s.forer)}${s.erBanerekord?" · ★ BANEREKORD":""}</div>`
+  ).join("");
+  return `<div style="margin-top:26px;">
+    <div style="font-weight:700; border-bottom:2px solid #111; padding-bottom:4px; margin-bottom:8px;">Banerekorder · ${esc(res.bane)} (beste runde per spor)</div>
+    ${rk.banerekord?`<div style="margin-bottom:6px;">★ Banerekord: <b>${fmtLap(rk.banerekord.ms)}</b> · ${esc(rk.banerekord.forer)} <span style="color:#64748b;">(${new Date(rk.banerekord.dato).toLocaleDateString("nb-NO")})</span></div>`:""}
+    <div style="line-height:1.8;">${sporHtml}</div>
+  </div>`;
+}
+
+// ---------- Resultatprotokoll (PDF via utskrift) ----------
+function protokollHTML(res){
+  const rader = byggResultatRader(res);
+  const dato = new Date(res.date).toLocaleString("nb-NO");
+  return `<div style="font-family:system-ui,-apple-system,sans-serif; color:#111; padding:28px;">
+    <div style="text-align:center; border-bottom:3px solid #111; padding-bottom:14px; margin-bottom:18px;">
+      ${state.clubLogo?`<img src="${state.clubLogo}" alt="Klubblogo" style="height:60px;" /> <br/>`:""}
+      <div style="font-size:1.6rem; font-weight:700;">Resultatprotokoll</div>
+      <div style="color:#333; margin-top:4px;">${state.club ? esc(state.club) + " · " : ""}${res.bane ? esc(res.bane) : ""}</div>
+      <div style="color:#333; font-size:.9rem;">${dato} · ${res.mode==="time"?"Tidsbasert løp, "+res.amount+" min":"Rundebasert løp, "+res.amount+" runder"}</div>
+    </div>
+    <table style="border-collapse:collapse; width:100%;">
+      <tr>${["Plass","Bil","Runder","Beste rundetid","Løpstid"].map(t=>`<th style="border:1px solid #111; padding:6px 10px; text-align:left;">${t}</th>`).join("")}</tr>
+      ${rader.map((rd,pi)=>`<tr>
+        ${[ (pi+1)+".", rd.c.name+(rd.isWinner?" 🏆":""), rd.lapsCell,
+           rd.best!==null?fmtLap(rd.best)+(rd.bestIdx!==null?" (R"+(rd.bestIdx+1)+")":""):"-",
+           rd.totalCell ].map(v=>`<td style="border:1px solid #111; padding:6px 10px;">${v}</td>`).join("")}
+      </tr>`).join("")}
+    </table>
+    ${rekordSeksjonHTML(res)}
+    <div style="display:flex; gap:40px; margin-top:60px;">
+      <div style="flex:1; border-top:1px solid #111; padding-top:6px;">Tidsvakt / arrangør (signatur)</div>
+      <div style="flex:1; border-top:1px solid #111; padding-top:6px;">Banemester (signatur)</div>
+    </div>
+    <div style="margin-top:40px; color:#555; font-size:.8rem;">Generert av Bilbane-timer ${APP_VERSION} · Løp #${res.id || "-"}${res.club ? " · " + esc(res.club) : ""}</div>
+  </div>`;
+}
+
+function visResultatProtokoll(){
+  const res = state.result;
+  if(!res || !res.cars.length){ msg("Ingen resultat å lage protokoll for. Kjør et løp først.", "err"); return; }
+  const sheet = document.getElementById("printSheet");
+  sheet.innerHTML = protokollHTML(res);
+  try{ window.print(); msg("Velg «Skriv ut» og deretter «Lagre som PDF» i utskriftsdialogen.", "ok"); }
+  catch(e){ msg("Utskrift startet ikke automatisk. ÅpneDel → Skriv ut manuelt.", "err"); }
+}
+
+// ---------- Del-knapp: resultatbilde til Messenger/sosiale medier ----------
+function delTekst(res){
+  const rader = byggResultatRader(res);
+  const winner = rader.length ? rader[0].c : null;
+  const linjer = rader.slice(0,10).map((rd,pi)=>`${pi+1}. ${rd.c.name}: ${rd.c.laps.length} runder${rd.totalCell?" · "+rd.totalCell:""}`).join("\n");
+  return `🏁 Sluttresultat${res.bane?" på "+res.bane:""}${res.club?" · "+res.club:""}\n` +
+    (winner?`🏆 Vinner: ${winner.name}\n`:"") + linjer;
+}
+
+function resultatBildeCanvas(res){
+  const rader = byggResultatRader(res);
+  const rk = rekordTekst(res);
+  const W = 1080, PAD = 60, RADH = 74;
+  const H = 320 + rader.length*RADH + (rk && rk.spor.length ? 150 : 0) + 90;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  // bakgrunn
+  g.fillStyle = "#0f1218"; g.fillRect(0,0,W,H);
+  g.fillStyle = "#2563eb"; g.fillRect(0,0,W,10);
+  // klubb + tittel
+  g.textBaseline = "top";
+  g.fillStyle = "#9fb3d1"; g.font = "600 30px system-ui, sans-serif";
+  g.fillText(state.club || res.club || "Bilbane-timer", PAD, 40);
+  g.fillStyle = "#e8eaf0"; g.font = "700 52px system-ui, sans-serif";
+  g.fillText("🏁 Sluttresultat · Løp #" + (res.id || "-"), PAD, 90);
+  g.fillStyle = "#9fb3d1"; g.font = "400 30px system-ui, sans-serif";
+  g.fillText(`${res.bane || ""}${res.bane?" · ":""}${new Date(res.date).toLocaleDateString("nb-NO")} · ${res.mode==="time"?"Tidsbasert, "+res.amount+" min":"Rundebasert, "+res.amount+" runder"}`, PAD, 165);
+  // kolonneoverskrifter
+  let y = 230;
+  g.fillStyle = "#64748b"; g.font = "600 26px system-ui, sans-serif";
+  g.fillText("Plass", PAD, y); g.fillText("Bil", PAD+130, y);
+  g.fillText("Runder", W-PAD-320, y); g.fillText("Løpstid", W-PAD-160, y);
+  y += 14;
+  rader.forEach((rd,pi)=>{
+    y += RADH;
+    if(rd.isWinner){ g.fillStyle = "#1d2f52"; g.fillRect(PAD-14, y-12, W-2*PAD+28, RADH-8); }
+    else if(pi%2===1){ g.fillStyle = "#151b28"; g.fillRect(PAD-14, y-12, W-2*PAD+28, RADH-8); }
+    g.fillStyle = rd.isWinner ? "#fbbf24" : "#9fb3d1";
+    g.font = (rd.isWinner?"700 ":"600 ") + "34px system-ui, sans-serif";
+    g.fillText((pi+1)+".", PAD, y);
+    g.fillStyle = "#e8eaf0"; g.font = "600 34px system-ui, sans-serif";
+    g.fillText(rd.c.name + (rd.isWinner?" 🏆":""), PAD+130, y);
+    g.fillText(String(rd.c.laps.length), W-PAD-320, y);
+    g.fillStyle = rd.totalCell==="DNF" ? "#b91c1c" : (rd.totalCell && rd.totalCell.startsWith("+") ? "#fbbf24" : "#e8eaf0");
+    g.fillText(rd.totalCell || "-", W-PAD-160, y);
+  });
+  // banerekorder
+  if(rk && rk.spor.length){
+    y += 40;
+    g.fillStyle = "#2563eb"; g.fillRect(PAD, y, 6, 30);
+    g.fillStyle = "#e8eaf0"; g.font = "700 32px system-ui, sans-serif";
+    g.fillText("Banerekorder · beste runde per spor", PAD+22, y);
+    y += 50;
+    g.font = "400 28px system-ui, sans-serif";
+    rk.spor.forEach(s=>{
+      const erBest = s.erBanerekord;
+      g.fillStyle = erBest ? "#fbbf24" : "#9fb3d1";
+      g.font = (erBest?"700 ":"400 ") + "28px system-ui, sans-serif";
+      g.fillText(`Spor ${s.spor}: ${fmtLap(s.ms)} · ${s.forer}${erBest?" ★":""}`, PAD+22, y);
+      y += 36;
+    });
+  }
+  return cv;
+}
+
+function resultatBildeBlob(res){
+  return new Promise((resolve,reject)=>{
+    try{
+      const cv = resultatBildeCanvas(res);
+      cv.toBlob(b=>{ b ? resolve(b) : reject(new Error("toBlob feilet")); }, "image/png");
+    }catch(e){ reject(e); }
+  });
+}
+
+async function delResultat(){
+  const res = state.result;
+  if(!res || !res.cars.length){ msg("Ingen resultat å dele. Kjør et løp først.", "err"); return; }
+  try{
+    const blob = await resultatBildeBlob(res);
+    const filnavn = "bilbane-resultat-" + (res.id || "lop") + ".png";
+    const fil = new File([blob], filnavn, { type:"image/png" });
+    if(navigator.canShare && navigator.canShare({ files:[fil] })){
+      await navigator.share({ files:[fil], title:"Resultat" + (res.bane ? " " + res.bane : ""), text: delTekst(res) });
+      msg("Resultatbildet er delt 📤", "ok");
+    } else if(navigator.share){
+      await navigator.share({ title:"Resultat" + (res.bane ? " " + res.bane : ""), text: delTekst(res) });
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = filnavn;
+      document.body.appendChild(a); a.click(); a.remove();
+      msg("Resultatbildet er lastet ned – del det fra Bilder/Filer.", "ok");
+    }
+  }catch(e){
+    if(e && e.name==="AbortError") return;
+    msg("Deling ble avbrutt eller støttes ikke. Prøv å laste ned bildet i stedet.", "err");
+  }
 }
 
 function deleteCurrentResult(){
