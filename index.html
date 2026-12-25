@@ -58,6 +58,20 @@
   <div class="card" style="background:#1a2230; border:1px dashed #33415c;">
     <p class="info" style="margin:0;">ℹ️ <b>Merk:</b> Denne timeren/rundetelleren er laget for analoge bilbaner der samme bil passerer start/mål i samme spor gjennom hele løpet.</p>
   </div>
+  <div style="margin-bottom:8px;">
+    <button id="btnTips" onclick="toggleTips()" style="opacity:.75;">💡 Tips: Klargjør telefonen for løp</button>
+  </div>
+  <div class="card" id="tipsCard" style="display:none; background:#1a2230; border:1px dashed #33415c;">
+    <h2 style="margin-top:0;">💡 Klargjør telefonen før løpet
+      <span onclick="lukkTips()" style="float:right; cursor:pointer; color:#9fb3d1;" title="Lukk">✕</span></h2>
+    <ul style="margin-left:18px; line-height:1.7; font-size:.95rem;">
+      <li><b>Flymodus på, deretter Wi-Fi på igjen.</b> Blokkerer samtaler og SMS, men live-skjermen virker fortsatt. (Har abonnementet Wi-Fi-samtale: slå det av i innstillinger.)</li>
+      <li><b>Aktiver ikke-forstyrr/fokus</b> til løpet er over.</li>
+      <li><b>Slå av vekkelarmer</b> som kan ringe underveis.</li>
+      <li><b>iPhone:</b> trippeltrykk på sideknappen → «Kun denne appen» (veiledet tilgang) låser appen mot tillettelser. <b>Android:</b> fest skjermen (screen pinning) i app-oversikten.</li>
+      <li><b>Sikrest:</b> en egen klubbtelefon uten SIM som fast tidtaker kan aldri bli ringt opp.</li>
+    </ul>
+  </div>
   <div class="card">
     <h2 style="margin-top:0;">Bane og løp</h2>
     <div class="row">
@@ -88,6 +102,13 @@
       <div>
         <label>Klubb/arrangør (valgfritt)</label>
         <input type="text" id="klubbNavn" placeholder="F.eks. Stabekk MK" style="min-width:130px;" onchange="saveKlubb()" />
+      </div>
+      <div>
+        <label>Klubblogo (valgfritt, vises på live-skjermen)</label>
+        <input type="file" id="klubbLogoFil" accept="image/*" style="display:none;" onchange="lastKlubbLogo(this)" />
+        <button onclick="document.getElementById('klubbLogoFil').click()">📷 Velg logo</button>
+        <button id="klubbLogoSlett" style="display:none;" onclick="slettKlubbLogo()">Slett logo</button>
+        <img id="klubbLogoPrev" alt="Klubblogo" style="display:none; height:36px; vertical-align:middle; margin-left:8px; border-radius:6px;" />
       </div>
       <div>
         <label>Velg bane / legg inn ny bane</label>
@@ -187,7 +208,7 @@
         <div id="raceInfo" style="color:#9fb3d1;font-size:.85rem;"></div>
       </div>
       <div>
-        <button class="primary" id="btnStart" onclick="startRace()">Start</button>
+        <button class="primary" id="btnStart" onclick="startRace()" style="padding:20px 38px; font-size:1.4rem; font-weight:700; border-radius:16px;">Start</button>
         <button onclick="finishRace()" id="btnFinish">Mål nå</button>
         <button id="btnTrain" onclick="toggleTraining()">🏋 Treningsmodus</button>
         <button id="btnTrainReset" onclick="resetTraining()" style="display:none;">↺ Nullstill</button>
@@ -287,6 +308,7 @@
 </div>
 
 <div id="viewSpectator" style="display:none;">
+  <div id="specClubHead" style="display:none; align-items:center; gap:12px; margin-bottom:8px; padding:8px 0;"></div>
   <h1>🏁 Bilbane live <span id="specCodePill" class="pill"></span></h1>
   <div class="card">
     <div class="big" id="specClock">00:00.0</div>
@@ -602,6 +624,7 @@ function saveSetup(){
   const data = {
     laneCount: state.laneCount,
     club: state.club || "",
+    clubLogo: state.clubLogo || "",
     activeLane: state.activeLane,
     sens: state.sens,
     torch: state.torchOn === true,
@@ -616,6 +639,51 @@ function saveKlubb(){
   state.club = (document.getElementById("klubbNavn").value || "").trim();
   saveSetup();
   broadcastState(true);
+  broadcastClub();
+}
+// klubblogo: lest inn, skalert ned (maks 400 px) og lagret som dataURL
+function lastKlubbLogo(inp){
+  const f = inp.files && inp.files[0]; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const maks = 400;
+      const skala = Math.min(1, maks/Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.width*skala));
+      c.height = Math.max(1, Math.round(img.height*skala));
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      state.clubLogo = c.toDataURL("image/png");
+      saveSetup(); oppdaterLogoUI(); broadcastClub();
+      msg("Klubblogo lagret. Den vises øverst på live-skjermen.", "ok");
+    };
+    img.onerror = ()=> msg("Kunne ikke lese bildefilen som logo.", "err");
+    img.src = rd.result;
+  };
+  rd.readAsDataURL(f);
+  inp.value = "";
+}
+function slettKlubbLogo(){
+  state.clubLogo = "";
+  saveSetup(); oppdaterLogoUI(); broadcastClub();
+  msg("Klubblogo slettet.");
+}
+function oppdaterLogoUI(){
+  const p = document.getElementById("klubbLogoPrev");
+  const s = document.getElementById("klubbLogoSlett");
+  if(!p) return;
+  if(state.clubLogo){ p.src = state.clubLogo; p.style.display = "inline"; if(s) s.style.display = ""; }
+  else { p.removeAttribute("src"); p.style.display = "none"; if(s) s.style.display = "none"; }
+}
+// tips-kortet i Oppsett-fanen (over «Bane og løp»), starter skjult
+function toggleTips(){
+  const el = document.getElementById("tipsCard");
+  if(el) el.style.display = el.style.display === "none" ? "block" : "none";
+}
+function lukkTips(){
+  const el = document.getElementById("tipsCard");
+  if(el) el.style.display = "none";
 }
 function loadSetup(){
   let d = null;
@@ -623,6 +691,7 @@ function loadSetup(){
   if(!d) d = state.savedSetup || null;
   if(!d) return false;
   if(typeof d.club === "string"){ state.club = d.club; const k = document.getElementById("klubbNavn"); if(k) k.value = d.club; }
+  if(typeof d.clubLogo === "string"){ state.clubLogo = d.clubLogo; oppdaterLogoUI(); }
   if(Array.isArray(d.zones) && d.zones.length){
     const lc = Math.min(4, Math.max(1, d.laneCount || d.zones.length));
     setLaneCount(lc);
@@ -789,6 +858,20 @@ function gotoRace(){ showTab("race"); }
 // ---------- Endringslogg: versjon og endringer styres herfra ----------
 // Legg alltid ny endring øverst: versjonsnummeret på skjermen oppdateres automatisk.
 const CHANGELOG = [
+  { v:"v1.54", date:"25.12.2026", items:[
+    "Tipskortet («Klargjør telefonen før løpet») er flyttet fra Løp-fanen til Oppsett-fanen, rett over «Bane og løp»; det starter skjult, åpnes med knappen «💡 Tips: Klargjør telefonen for løp» og lukkes med ✕ («Lest»-knappen er fjernet)"
+  ]},
+  { v:"v1.53", date:"25.12.2026", items:[
+    "Nedtelling over 6 sekunder: først bare store tall og en rolig pip per sekund; fra 6 sekunder kommer prikkene fram og det er som før, med intens pip de siste 3 sekundene",
+    "START-knappen er større og lettere å treffe når telefonen sitter montert over banen",
+    "Tipskortet kan lukkes med ✕ eller «✔ Lest, skjul tipset» (huskes til neste gang, knappen blir mer dempet)"
+  ]},
+  { v:"v1.52", date:"25.12.2026", items:[
+    "Rødt varsel øverst på siden hvis nettleseren er for gammel eller mangler kamera-/delingsstøtte (skrevet i gammel syntaks, så det vises selv om hovedscriptet ikke kan tolkes)",
+    "Klubblogo kan lastes opp i Oppsett og vises sammen med klubbnavnet øverst på live-skjermen",
+    "Ny knapp «💡 Klargjør for løp» i Løp-fanen med sjekkliste mot avbrudd (flymodus + Wi-Fi, ikke-forstyrr, veiledet tilgang m.m.)",
+    "Bruksanvisningen har fått kapittel 15 (Klargjør telefonen) og 16 (Krav til enhet og nettleser)"
+  ]},
   { v:"v1.51", date:"23.12.2026", items:[
     "Bruksanvisningen er oppdatert med startlys og GO!, falskstart, treningsmodus med nullstill, klubbnavn, banevalg med sletting, sikkerhetskopi med fletting/erstatt og klubbarbeidsflyt"
   ]},
@@ -1025,6 +1108,23 @@ const HELP_HTML = `
   <li><b>Ingen lyd:</b> lyden aktiveres ved «Start appen»; sjekk at stillemodus er av.</li>
   <li><b>CSV i Excel:</b> velg semikolon som skilletegn, eller bruk Numbers.</li>
 </ul>
+
+<h3>15. Klargjør telefonen før løpet (unngå avbrudd)</h3>
+<p>Tipskortet «💡 Klargjør telefonen før løpet» ligger i <b>Oppsett</b>-fanen, rett over «Bane og løp»; trykk «💡 Tips: Klargjør telefonen for løp» for å åpne det og ✕ for å lukke. Innkommende samtaler og varsler kan ikke blokkeres fra appen, men dette gjør telefonen løpsklar:</p>
+<ul>
+  <li><b>Flymodus på, deretter Wi-Fi på igjen:</b> blokkerer samtaler og SMS, men live-skjermen virker fortsatt. Har abonnementet Wi-Fi-samtale, slå det av i innstillinger.</li>
+  <li><b>Aktiver ikke-forstyrr/fokus</b> til løpet er over, og slå av vekkelarmer.</li>
+  <li><b>iPhone:</b> veiledet tilgang (trippeltrykk sideknapp → «Kun denne appen») låser appen. <b>Android:</b> fest skjermen (screen pinning).</li>
+  <li><b>Sikrest:</b> en egen klubbtelefon uten SIM som fast tidtaker kan aldri bli ringt opp.</li>
+</ul>
+
+<h3>16. Krav til enhet og nettleser</h3>
+<ul>
+  <li><b>iPhone/iPad:</b> iOS 13.4 som absolutt minimum, iOS 15+ anbefalt, iOS 16.4+ best (skjermen holdes våken under løp). Kamera krever at appen åpnes via https-adresse.</li>
+  <li><b>Android:</b> Chrome 80+ (Android 8-9 og nyere). Lommelykt-styring virker best her.</li>
+  <li><b>Mac/PC:</b> enhver moderne nettleser for live-skjerm.</li>
+  <li>Åpnes appen i en for gammel nettleser, vises et rødt varsel øverst på siden om å oppdatere.</li>
+</ul>
 `;
 
 function showWhatsNew(){
@@ -1174,7 +1274,8 @@ function startRace(){
   r.countdownEnd = now() + cd*1000;
   const overlay = document.getElementById("countdownOverlay");
   overlay.style.display = "flex";
-  // startlys: ved 6 sekunder eller mer 12 prikker i to linjer à 6 (tennes parallelt, én på hver linje per sekund), ellers 3 prikker som før
+  // startlys: ved mer enn 6 sekunder vises først bare tallene; fra 6 sekunder 12 prikker i to linjer à 6,
+  // tennes parallelt én og én på hver linje; ved 6 eller færre sekunder vises prikkene fra start (3 prikker under 6)
   const storStart = cd >= 6;
   const lightsEl = document.getElementById("countLights");
   lightsEl.innerHTML = "";
@@ -1200,6 +1301,8 @@ function startRace(){
       lamps[li] = [s];
     }
   }
+  // ved lang nedtelling skjules prikkene til de siste 6 sekundene
+  if(cd > 6) lightsEl.style.display = "none"; else lightsEl.style.display = "flex";
   document.getElementById("countFalse").style.display = "none";
   // nullstill GO!-typografien fra forrige løp; nedtellingstallene skal være to prikker breie
   const prikkBredde = storStart ? 2*42 + 14 : 2*58 + 22; // to prikker + mellomrom
@@ -1213,9 +1316,16 @@ function startRace(){
     if(r.phase!=="countdown"){ overlay.style.display="none"; return; }
     const remain = r.countdownEnd - now();
     const disp = Math.ceil(remain/1000);
-    if(disp !== lastShown && disp > 0){ lastShown = disp; document.getElementById("countNum").textContent = disp; beep(660,0.12,0.35);
-      // to linjer: én prikk på hver linje per sekund; 3 prikker: de siste 3 sekundene
-      const lit = storStart ? Math.min(6, cd - disp + 1) : Math.min(3, Math.max(0, 4 - disp));
+    if(disp !== lastShown && disp > 0){ lastShown = disp; document.getElementById("countNum").textContent = disp;
+      // lang nedtelling: prikkene kommer først fram de siste 6 sekundene
+      if(cd > 6 && disp <= 6 && lightsEl.style.display === "none") lightsEl.style.display = "flex";
+      // lyd: enkel rolig pip i starten, vanlig pip fra prikkene, intens pip de siste 3 sekundene
+      if(disp <= 3) beep(880, 0.16, 0.5, "square");
+      else if(disp <= 6 || cd < 6) beep(660, 0.12, 0.35);
+      else beep(440, 0.1, 0.22);
+      // to linjer: én prikk på hver linje per sekund de siste 6; 3 prikker: de siste 3 sekundene
+      const sekIlys = storStart ? Math.min(cd, 6) : Math.min(cd, 3);
+      const lit = Math.max(0, Math.min(storStart ? 6 : 3, sekIlys - disp + 1));
       lamps.forEach((par,li)=>{ par.forEach(s=>{ s.style.background = li < lit ? "#dc2626" : "#33415c"; }); });
     }
     if(remain <= 0){
@@ -2068,7 +2178,7 @@ function startShare(){
   sharePeer.on("error", e => { shareStatus("Deling feilet"); msg("Delingsfeil: " + e.type, "err"); });
   sharePeer.on("connection", c=>{
     shareConns.push(c);
-    c.on("open", ()=>{ shareStatus("Kode: " + shareCode + " · skjerm tilkoblet ✅"); broadcastState(true); broadcastHistory(); });
+    c.on("open", ()=>{ shareStatus("Kode: " + shareCode + " · skjerm tilkoblet ✅"); broadcastClub(); broadcastState(true); broadcastHistory(); });
     c.on("close", ()=>{
       shareConns = shareConns.filter(x=>x!==c);
       shareStatus(shareConns.length ? "Kode: " + shareCode + " · skjerm tilkoblet ✅" : "Kode: " + shareCode);
@@ -2105,6 +2215,19 @@ function broadcastPayload(){
     winnerIdx
   };
 }
+// klubbnavn og logo sendes til skjermene (ved tilkobling og hver gang de endres)
+function broadcastClub(){
+  if(!shareConns.length) return;
+  const p = { type:"club", name: state.club || "", logo: state.clubLogo || "" };
+  shareConns.forEach(c=>{ try{ if(c.open) c.send(p); }catch(e){} });
+}
+function renderClubHead(d){
+  const el = document.getElementById("specClubHead"); if(!el) return;
+  el.innerHTML =
+    (d.logo ? '<img src="' + d.logo + '" alt="Klubblogo" style="height:56px; border-radius:8px;" />' : "") +
+    (d.name ? '<span style="font-size:1.2rem; font-weight:700; color:#e8eaf0;">' + esc(d.name) + '</span>' : "");
+  el.style.display = (d.logo || d.name) ? "flex" : "none";
+}
 // send historikken til skjermene (ved tilkobling og hver gang den endres)
 function broadcastHistory(){
   if(!shareConns.length) return;
@@ -2136,6 +2259,7 @@ function joinSpectator(code){
     c.on("data", d => {
       if(d && d.type==="race") renderSpectator(d);
       if(d && d.type==="history"){ specHistoryData = d.races; renderSpecHistory(); }
+      if(d && d.type==="club") renderClubHead(d);
     });
     c.on("close", ()=>{ document.getElementById("specInfo").textContent = "Forbindelsen ble brutt. Kobler til på nytt...";
       setTimeout(()=>{ try{ sp.reconnect(); c.open && c.send({type:"hello"}); }catch(e){} }, 1500); });
@@ -2303,6 +2427,36 @@ showSplash();
     ml.rel = "manifest"; ml.href = mURL;
     document.head.appendChild(ml);
   }catch(e){}
+})();
+</script>
+<script>
+// Kompatibilitetsvarsel: skrevet med gammel syntaks (uten moderne JS) slik at det virker selv om hovedscriptet ikke kan tolkes.
+(function(){
+  function vis(html){
+    var d = document.getElementById("compatWarn");
+    if(!d){
+      d = document.createElement("div");
+      d.id = "compatWarn";
+      d.style.cssText = "max-width:900px; margin:0 auto 12px; padding:12px 14px; border-radius:12px; background:#7f1d1d; color:#fff; font-size:.95rem; line-height:1.55;";
+      document.body.insertBefore(d, document.body.firstChild);
+    }
+    d.innerHTML = d.innerHTML + html;
+    d.style.display = "block";
+  }
+  var forGammel = false;
+  try { new Function("const t = null; t?.x ?? 1;"); } catch(e){ forGammel = true; }
+  if(forGammel){
+    vis("⚠️ <b>Nettleseren er for gammel for denne appen.</b> Oppdater operativsystemet og nettleseren (krever iOS 13.4+ eller Chrome 80+), eller åpne appen på en annen enhet.");
+    return;
+  }
+  var mangler = [];
+  try {
+    if(!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) mangler.push("kamera");
+  } catch(e){ mangler.push("kamera"); }
+  if(typeof RTCPeerConnection === "undefined") mangler.push("live-skjerm (deling)");
+  if(mangler.length){
+    vis("⚠️ <b>Denne nettleseren mangler støtte for: " + mangler.join(" og ") + ".</b> Resten av appen virker, men " + (mangler.length > 1 ? "disse funksjonene vil ikke fungere her" : "denne funksjonen vil ikke fungere her") + ". Prøv Safari på iPhone/iPad eller Chrome på Android, og sjekk at appen åpnes via en https-adresse.");
+  }
 })();
 </script>
 </body>
